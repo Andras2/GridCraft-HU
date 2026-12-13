@@ -1503,6 +1503,36 @@ fn text_function() {
 }
 
 #[test]
+fn hungarian_regional_functions() {
+    let mut t = T::new();
+    t.wb.region = &gridcraft_core::region::HU_HU;
+    for (at, formula, expected) in [
+        ("A1", r#"=VALUE("1 234,56")"#, Value::Number(1234.56)),
+        ("A2", r#"=VALUE("125,5 Ft")"#, Value::Number(125.5)),
+        ("A3", r#"=NUMBERVALUE("1 234,56")"#, Value::Number(1234.56)),
+        ("A4", r#"=NUMBERVALUE("1,234.56",".",",")"#, Value::Number(1234.56)),
+        ("A5", "=FIXED(1234.5,2)", Value::from("1 234,50")),
+        ("A6", "=FIXED(1234.5,2,TRUE)", Value::from("1234,50")),
+        ("A7", "=DOLLAR(-1234.5,2)", Value::from("-1 234,50 Ft")),
+        ("A8", r#"=DATEVALUE("2026. december 13.")=DATE(2026,12,13)"#, Value::Bool(true)),
+        ("A9", r#"=TIMEVALUE("12:00")"#, Value::Number(0.5)),
+        ("A10", r##"=TEXT(1234.5,"# ##0,00")"##, Value::from("1 234,50")),
+        ("A11", r##"=TEXT(1234.5,"#,##0.00")"##, Value::from("1 234,50")),
+        ("A14", r#"=TEXT(12.5,"General")"#, Value::from("12,5")),
+        ("A12", r#"=TEXT(DATE(2026,12,13),"éééé.hh.nn.")"#, Value::from("2026.12.13.")),
+        ("A13", r#"=TEXT(12.5,"0,00"" kg, db.""")"#, Value::from("12,50 kg, db.")),
+    ] {
+        t.set(at, formula);
+        assert_eq!(t.get(at), expected, "{formula}");
+    }
+    let mut en = T::new();
+    en.set("A1", "=DOLLAR(1234.5,2)");
+    assert_eq!(en.get("A1"), Value::from("$1,234.50"));
+    en.set("A2", r#"=VALUE("1,234")"#);
+    assert_eq!(en.get("A2"), Value::Number(1234.0));
+}
+
+#[test]
 fn long_operator_chains() {
     let mut t = T::new();
     t.set("A1", "1");

@@ -238,7 +238,9 @@ fn parsed_text(a: &[Arg], c: &mut dyn Ctx) -> R<(f64, &'static str)> {
             _ => CellError::Value,
         });
     };
-    let p = parse_input(&t, c.date_system());
+    let p = if c.region().tag == "hu-HU" {
+        gridcraft_core::parse::parse_hungarian_input(&t, c.date_system())
+    } else { parse_input(&t, c.date_system()) };
     match (p.value, p.format) {
         (Value::Number(n), Some(f)) if f.contains(['d', 'y', 'h']) => Ok((n, f)),
         _ => Err(CellError::Value),

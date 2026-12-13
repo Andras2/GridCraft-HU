@@ -113,6 +113,10 @@ impl Arg {
 /// Services a function may need from the host.
 pub trait Ctx {
     fn date_system(&self) -> DateSystem;
+    /// Locale of the workbook, not the process or interface language.
+    fn region(&self) -> &'static gridcraft_core::Region {
+        gridcraft_core::region::default_region()
+    }
     /// Current local date-time serial.
     fn now_serial(&self) -> f64;
     /// Uniform in [0, 1).

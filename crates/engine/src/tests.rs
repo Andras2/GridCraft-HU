@@ -19,6 +19,38 @@ fn v(s: &Session, a: &str) -> Value {
 }
 
 #[test]
+fn hungarian_clipboard_formulas() {
+    let mut session = Session::new();
+    session.new_workbook_in_language("hu");
+    let cases = [
+        (r#"=ÉRTÉK("1 234,56")"#, Value::Number(1234.56)),
+        (r#"=ÉRTÉK("125,5 Ft")"#, Value::Number(125.5)),
+        (r#"=SZÁMÉRTÉK("1 234,56")"#, Value::Number(1234.56)),
+        ("=FORINT(1234,5;2)", Value::text("1 234,50 Ft")),
+        ("=FORINT(-1234,5;2)", Value::text("-1 234,50 Ft")),
+        ("=FIX(1234,5;2)", Value::text("1 234,50")),
+        ("=FIX(1234,5;2;IGAZ())", Value::text("1234,50")),
+        (r##"=SZÖVEG(1234,5;"# ##0,00")"##, Value::text("1 234,50")),
+        (r#"=SZÖVEG(DÁTUM(2026;12;13);"éééé.hh.nn.")"#, Value::text("2026.12.13.")),
+        (r#"=DÁTUMÉRTÉK("2026. december 13.")=DÁTUM(2026;12;13)"#, Value::Bool(true)),
+        (r#"=IDŐÉRTÉK("12:00")"#, Value::Number(0.5)),
+    ];
+    let text = cases.iter().map(|(formula, _)| *formula).collect::<Vec<_>>().join("\n");
+    session.execute("edit.paste", json!({"at": "A1", "text": text, "formulaLocale": "hu"})).unwrap();
+    for (i, (formula, expected)) in cases.iter().enumerate() {
+        assert_eq!(v(&session, &format!("A{}", i + 1)), expected.clone(), "{formula}");
+    }
+    let first = session.doc().unwrap().wb.active().unwrap().cell(CellRef::new(0, 0)).unwrap();
+    assert_eq!(first.formula.as_ref().unwrap().text, r#"VALUE("1 234,56")"#);
+    // Plain-text formatting and callers that use invariant API syntax are unchanged.
+    session.execute("home.formatCells", json!({"range": "B1", "style": {"num_fmt": "@"}})).unwrap();
+    session.execute("edit.paste", json!({"at": "B1", "text": "=SZUM(1;2)", "formulaLocale": "hu"})).unwrap();
+    assert_eq!(v(&session, "B1"), Value::text("=SZUM(1;2)"));
+    session.execute("edit.paste", json!({"at": "C1", "text": "=SUM(1,2)"})).unwrap();
+    assert_eq!(v(&session, "C1"), Value::Number(3.0));
+}
+
+#[test]
 fn format_cells_reading_order_survives_undo_and_xlsx() {
     let mut s = s();
     s.execute("cell.set", json!({"cell": "A1", "input": "مرحبا 123 ABC"})).unwrap();

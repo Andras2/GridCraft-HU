@@ -1574,6 +1574,8 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "No command matches." => "Nincs megfelelő parancs.",
         "No comments on this sheet yet. Select a cell and choose New Comment." => "Még nincs megjegyzés ezen a munkalapon. Jelöljön ki egy cellát, és válassza az Új megjegyzés parancsot.",
         "No contributor data was built into this copy." => "Ez a kiadás nem tartalmazza a közreműködők adatait.",
+        "Hungarian spelling requires Hunspell and the hu_HU dictionary. Install both and try again." => "A magyar helyesírás-ellenőrzéshez a Hunspell program és a hu_HU szótár szükséges. Telepítse mindkettőt, majd próbálja újra.",
+        "Too much text for one spelling check. Select a smaller range." => "Túl sok szöveg egyetlen helyesírás-ellenőrzéshez. Jelöljön ki kisebb tartományt.",
         "No dictionary is available on this system (GridCraft uses the system word list)." => "A rendszeren nem érhető el szótár (a GridCraft a rendszer szólistáját használja).",
         "No inputs: the macro works on fixed cells only." => "Nincs bemenet: a makró csak rögzített cellákon dolgozik.",
         "No macro is being debugged. Start one with action: start." => "Nincs folyamatban makróhibakeresés. Indítsa el az action: start paraméterrel.",

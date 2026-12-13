@@ -377,6 +377,7 @@ fn paste_text(s: &mut Session, p: &Json, text: &str) -> Result<Json> {
     let sheet = target_sheet(s, p)?;
     let at = cell_param_on(s, p, "at", sheet)?.unwrap_or(s.doc()?.selection.current().start);
     let rows: Vec<Vec<String>> = parse_tsv(text);
+    let hu_formulas = str_param(p, "formulaLocale") == Some("hu");
     let h = rows.len();
     let w = rows.iter().map(Vec::len).max().unwrap_or(0);
     // The HTML flavour, when the host passed it: the number behind each cell's shown text. Read
@@ -387,9 +388,20 @@ fn paste_text(s: &mut Session, p: &Json, text: &str) -> Result<Json> {
         for (ri, row) in rows.iter().enumerate() {
             for (ci, v) in row.iter().enumerate() {
                 let Some(c) = at.offset(ri as i64, ci as i64) else { continue };
-                let localized = cx.wb.region.tag == "hu-HU"
-                    && cx.wb.sheet(sheet).is_some_and(|sh| cx.wb.styles.get(sh.style_id(c)).num_fmt.as_str() != "@");
-                let normalized = if localized {
+                let not_text = cx.wb.sheet(sheet).is_some_and(|sh| cx.wb.styles.get(sh.style_id(c)).num_fmt.as_str() != "@");
+                let localized = cx.wb.region.tag == "hu-HU" && not_text;
+                let normalized = if hu_formulas && not_text && v.starts_with('=') {
+                    let known = |name: &str| cx.wb.name(name, sheet).is_some() || cx.wb.table(name).is_some();
+                    let parsed = gridcraft_formula::parse_closing_parens(v, |text| {
+                        gridcraft_formula::parse_input(text, gridcraft_formula::FormulaLocale::Hu, known)
+                    });
+                    // Do not retry malformed localized formulas as English: commas can change
+                    // the meaning. As with other unparseable pasted fields, preserve the text.
+                    Some(match parsed {
+                        Ok(expr) => format!("={}", gridcraft_formula::print(&expr)),
+                        Err(_) => format!("'{v}"),
+                    })
+                } else if localized {
                     gridcraft_core::parse::canonical_hungarian_scalar(v, cx.wb.date_system)
                         .or_else(|| if v.contains(',') && !v.starts_with(['=', '\'']) { Some(format!("'{v}")) } else { None })
                 } else { None };

@@ -163,6 +163,17 @@ pub fn parse_number_text_in(s: &str, sys: DateSystem) -> Option<f64> {
     parse_numeric(s.trim(), sys).map(|(n, _)| n)
 }
 
+/// Numeric text in a Hungarian workbook. Preserve the canonical parser in every other region.
+/// Unlike cell input, a leading apostrophe is not an instruction inside a formula string.
+pub fn parse_number_text_in_region(s: &str, sys: DateSystem, region: &crate::Region) -> Option<f64> {
+    if region.tag != "hu-HU" { return parse_number_text_in(s, sys); }
+    if s.trim_start().starts_with('\'') { return None; }
+    match parse_hungarian_input(s, sys).value {
+        Value::Number(n) => Some(n),
+        _ => None,
+    }
+}
+
 /// Whether typed cell input is meant as a formula: it starts with `=`, or, as Lotus 1-2-3 users
 /// type it, with `+` or `-` and isn't a number on its own (`+5+4` is `=+5+4`, `-5` the number -5,
 /// a lone `+` or `-` text). A leading space or apostrophe makes the input text. Callers parse

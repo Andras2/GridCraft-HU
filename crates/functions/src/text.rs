@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use gridcraft_core::parse::parse_number_text_in;
+use gridcraft_core::parse::{parse_number_text_in, parse_number_text_in_region};
 use gridcraft_core::{CellError, Value, number_to_text};
 
 use crate::criteria::wildcard_find;
@@ -366,15 +366,16 @@ fn value(a: &[Arg], c: &mut dyn Ctx) -> R<Value> {
         Value::Number(n) => num_val(n),
         Value::Empty => num_val(0.0),
         Value::Error(e) => Err(e),
-        Value::Text(t) => parse_number_text_in(&t, c.date_system()).ok_or(CellError::Value).and_then(num_val),
+        Value::Text(t) => parse_number_text_in_region(&t, c.date_system(), c.region()).ok_or(CellError::Value).and_then(num_val),
         _ => Err(CellError::Value),
     }
 }
 
 fn numbervalue(a: &[Arg], c: &mut dyn Ctx) -> R<Value> {
     let s = text(a, 0)?;
-    let dec = if a.len() > 1 { text(a, 1)?.chars().next().ok_or(CellError::Value)? } else { '.' };
-    let grp = if a.len() > 2 { text(a, 2)?.chars().next().ok_or(CellError::Value)? } else { ',' };
+    let hu = c.region().tag == "hu-HU";
+    let dec = if a.len() > 1 { text(a, 1)?.chars().next().ok_or(CellError::Value)? } else if hu { ',' } else { '.' };
+    let grp = if a.len() > 2 { text(a, 2)?.chars().next().ok_or(CellError::Value)? } else if hu { ' ' } else { ',' };
     if dec == grp {
         return Err(CellError::Value);
     }
@@ -458,21 +459,29 @@ fn rounded(a: &[Arg], default_dec: f64) -> R<(f64, i64)> {
     Ok((r, d))
 }
 
-fn fixed(a: &[Arg], _c: &mut dyn Ctx) -> R<Value> {
+fn regional_fixed(body: String, c: &dyn Ctx) -> String {
+    if c.region().tag == "hu-HU" {
+        body.chars().map(|ch| match ch { '.' => ',', ',' => ' ', other => other }).collect()
+    } else { body }
+}
+
+fn fixed(a: &[Arg], c: &mut dyn Ctx) -> R<Value> {
     let (r, d) = rounded(a, 2.0)?;
     let no_commas = opt_bool(a, 2, false)?;
-    let body = format_fixed(r, d, !no_commas);
+    let body = regional_fixed(format_fixed(r, d, !no_commas), c);
     if body.len() + if r < 0.0 { 1 } else { 0 } > 255 {
         return Err(CellError::Value);
     }
     text_val(if r < 0.0 { format!("-{body}") } else { body })
 }
 
-fn dollar(a: &[Arg], _c: &mut dyn Ctx) -> R<Value> {
+fn dollar(a: &[Arg], c: &mut dyn Ctx) -> R<Value> {
     let (r, d) = rounded(a, 2.0)?;
     let negative = r < 0.0 || (r == 0.0 && d >= 0 && num(a, 0)? < 0.0);
-    let body = format_fixed(r, d, true);
-    let out = if negative { format!("(${body})") } else { format!("${body}") };
+    let body = regional_fixed(format_fixed(r, d, true), c);
+    let out = if c.region().tag == "hu-HU" {
+        if negative { format!("-{body} Ft") } else { format!("{body} Ft") }
+    } else if negative { format!("(${body})") } else { format!("${body}") };
     if out.len() > 254 {
         return Err(CellError::Value);
     }

@@ -46,10 +46,15 @@ impl SheetApp {
             self.cut_text = None;
         }
         let html = self.services.paste_html.as_mut().and_then(|read| read());
-        let params = match html {
+        let mut params = match html {
             Some(html) => json!({"text": text, "html": html}),
             None => json!({"text": text}),
         };
+        // Plain clipboard formulas follow the same syntax as the cell editor. The engine's
+        // API and its internal clipboard remain canonical unless explicitly requested.
+        if self.ui.language.formula_locale() == gridcraft_engine::formula::FormulaLocale::Hu {
+            params["formulaLocale"] = json!("hu");
+        }
         self.run_or_alert("edit.paste", params);
     }
 

@@ -567,13 +567,70 @@ impl NumberFormat {
 /// stores that way), and so the longest `TEXT` result.
 const MAX_CELL_TEXT_CHARS: usize = 32_767;
 
+/// Translate common Hungarian TEXT masks at evaluation time only. Saved format codes are untouched.
+/// Canonical codes containing y/d, or the canonical grouped decimal pattern, remain valid.
+fn hungarian_text_code(code: &str) -> String {
+    let chars: Vec<char> = code.chars().collect();
+    let mut plain = vec![false; chars.len()];
+    let (mut quote, mut bracket, mut escape) = (false, false, false);
+    for (i, &ch) in chars.iter().enumerate() {
+        if escape { escape = false; continue; }
+        if ch == '"' && !bracket { quote = !quote; continue; }
+        if quote { continue; }
+        if ch == '[' { bracket = true; continue; }
+        if ch == ']' { bracket = false; continue; }
+        if bracket { continue; }
+        if matches!(ch, '\\' | '_' | '*') { escape = true; continue; }
+        plain[i] = true;
+    }
+    let visible: String = chars.iter().zip(&plain).filter_map(|(&ch, &p)| p.then_some(ch)).collect();
+    let lower = visible.to_lowercase();
+    let local_date = (lower.contains("éé") || lower.contains("nn"))
+        && !visible.chars().any(|ch| matches!(ch, 'y' | 'Y' | 'd' | 'D'));
+    let date_or_time = local_date || visible.chars().any(|ch| matches!(ch, 'y' | 'Y' | 'd' | 'D' | 'h' | 'H' | 'm' | 'M' | 's' | 'S' | ':'));
+    let digit = |ch: char| matches!(ch, '0' | '#' | '?');
+    let canonical = visible.contains("#,##0") || visible.contains("0.") || visible.contains("#.");
+    let mut out = String::new();
+    // In a localized date mask h is a month, but after a clock colon or next to one
+    // it is an hour. Track each run so both letters of hh receive the same treatment.
+    let mut i = 0;
+    while i < chars.len() {
+        let ch = chars[i];
+        if !plain[i] { out.push(ch); i += 1; continue; }
+        if local_date && matches!(ch, 'h' | 'H') {
+            let start = i;
+            while i < chars.len() && plain[i] && matches!(chars[i], 'h' | 'H') { i += 1; }
+            let hour = chars.get(i) == Some(&':') || (start > 0 && chars[start - 1] == ':');
+            out.extend(std::iter::repeat_n(if hour { 'h' } else { 'm' }, i - start));
+            continue;
+        }
+        let between_digits = i > 0 && i + 1 < chars.len() && plain[i-1] && plain[i+1] && digit(chars[i-1]) && digit(chars[i+1]);
+        out.push(match ch {
+            'é' | 'É' if local_date => 'y',
+            'n' | 'N' if local_date => 'd',
+            ',' if !date_or_time && !canonical && between_digits => '.',
+            ch if !date_or_time && between_digits && gridcraft_core::region::HU_HU.is_group(ch) => ',',
+            _ => ch,
+        });
+        i += 1;
+    }
+    out
+}
+
 pub fn text_function(v: &Value, code: &str, sys: DateSystem) -> Result<String, CellError> {
+    text_function_in_region(v, code, sys, gridcraft_core::region::default_region())
+}
+
+pub fn text_function_in_region(v: &Value, code: &str, sys: DateSystem, region: &gridcraft_core::Region) -> Result<String, CellError> {
     if code.is_empty() {
         return Ok(String::new());
     }
     if too_long(code) {
         return Err(CellError::Value);
     }
+    let hu = region.tag == "hu-HU";
+    let localized;
+    let code = if hu { localized = hungarian_text_code(code); localized.as_str() } else { code };
     let fmt = NumberFormat::parse_cached(code);
     if fmt.inner.invalid {
         return Err(CellError::Value);
@@ -582,8 +639,8 @@ pub fn text_function(v: &Value, code: &str, sys: DateSystem) -> Result<String, C
         Value::Error(e) => return Err(e),
         Value::Empty => 0.0,
         Value::Number(n) => n,
-        Value::Bool(b) => return Ok(fmt.format_text(if b { "TRUE" } else { "FALSE" }).text),
-        Value::Text(t) => match gridcraft_core::parse::parse_number_text(&t) {
+        Value::Bool(b) => return Ok(fmt.format_text(if hu { if b { "IGAZ" } else { "HAMIS" } } else if b { "TRUE" } else { "FALSE" }).text),
+        Value::Text(t) => match if hu { gridcraft_core::parse::parse_number_text_in_region(&t, sys, region) } else { gridcraft_core::parse::parse_number_text(&t) } {
             Some(n) => n,
             // Every `@` repeats the text: a result past a cell's limit is `#VALUE!`, so nested
             // TEXT calls can't multiply it further.
@@ -594,7 +651,7 @@ pub fn text_function(v: &Value, code: &str, sys: DateSystem) -> Result<String, C
     if !n.is_finite() {
         return Err(CellError::Num);
     }
-    let (f, overflow) = fmt.format_number(n, sys, false);
+    let (f, overflow) = if hu { fmt.format_number_in_region(n, sys, false, region) } else { fmt.format_number(n, sys, false) };
     if overflow { Err(CellError::Value) } else { Ok(f.text) }
 }
 
