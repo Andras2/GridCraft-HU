@@ -11,6 +11,9 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 /// The stable window/Wayland app id, matching the `.desktop` file and the hicolor icon name.
 pub const APP_ID: &str = "ai.storyteller.gridcraft";
+
+/// Builds of the independently distributed Hungarian edition must not use the upstream updater.
+pub const HU_DISTRIBUTION: bool = option_env!("GRIDCRAFT_HU_DISTRIBUTION").is_some();
 /// The nightly window id and Windows AUMID.
 pub const NIGHTLY_APP_ID: &str = "ai.storyteller.gridcraft.nightly-v1";
 /// The nightly Flatpak package (and macOS bundle) identity, `packaging/linux/flatpak-bundle.sh`.

@@ -41,6 +41,8 @@ overrides:
       - libxrandr2
       - mesa-vulkan-drivers
       - xdg-desktop-portal
+      - hunspell
+      - hunspell-hu
   rpm:
     depends:
       - libxkbcommon

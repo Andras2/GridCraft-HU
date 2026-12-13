@@ -1,0 +1,108 @@
+name: GridCraft HU build
+on:
+  workflow_dispatch:
+  push:
+    tags: ['hu-v*']
+permissions:
+  contents: read
+concurrency:
+  group: hu-build-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, upstream actions.lock
+        with:
+          persist-credentials: false
+      - name: System build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgtk-3-dev libfontconfig1-dev libfreetype-dev mesa-vulkan-drivers hunspell hunspell-hu
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup override set 1.100.1
+          rustc --version
+      - name: Hungarian coverage and regression tests
+        run: |
+          python3 tools/hu/audit.py .
+          for crate in core numfmt xlsx calc engine ui-egui; do
+            cargo test --locked -p "gridcraft-$crate" --lib hungarian_
+          done
+          cargo test --locked -p gridcraft-formula --test hu_localization
+      - name: Install pinned nFPM
+        run: |
+          export GOBIN="$RUNNER_TEMP/hu-bin"
+          mkdir -p "$GOBIN"
+          GOTOOLCHAIN=auto go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0
+          echo "$GOBIN" >> "$GITHUB_PATH"
+      - name: Build and package
+        env:
+          GRIDCRAFT_HU_DISTRIBUTION: '1'
+          GRIDCRAFT_MAINTAINER: 'GridCraft HU maintainers'
+        run: |
+          bash packaging/linux/package.sh --formats 'deb tar'
+          mkdir -p hu-out
+          for file in dist/release/*.deb dist/release/*.tar.gz; do
+            cp "$file" "hu-out/hu-$(basename "$file")"
+          done
+          dpkg-deb --info hu-out/*.deb
+          target/release/gridcraft --version
+          target/release/gridcraft-cli --version
+          git rev-parse HEAD > hu-out/SOURCE-COMMIT.txt
+          (cd hu-out; sha256sum *.deb *.tar.gz SOURCE-COMMIT.txt > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: gridcraft-hu-linux-amd64
+          path: hu-out/
+          if-no-files-found: error
+          retention-days: 30
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, upstream actions.lock
+        with:
+          persist-credentials: false
+      - name: Rust and WiX
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup override set 1.100.1
+          rustup target add x86_64-pc-windows-msvc
+          rustc --version
+          dotnet tool install --global wix --version 5.0.2
+          if ($LASTEXITCODE -ne 0) { throw 'WiX installation failed' }
+          "$env:USERPROFILE\.dotnet\tools" >> $env:GITHUB_PATH
+      - name: Hungarian regression tests
+        run: |
+          cargo test --locked -p gridcraft-formula --test hu_localization
+          if ($LASTEXITCODE -ne 0) { throw 'Formula tests failed' }
+          cargo test --locked -p gridcraft-ui-egui --lib hungarian_
+          if ($LASTEXITCODE -ne 0) { throw 'UI tests failed' }
+      - name: Build and package unsigned test release
+        env:
+          GRIDCRAFT_HU_DISTRIBUTION: '1'
+        run: |
+          ./packaging/windows/package.ps1 -Arch x64
+          if ($LASTEXITCODE -ne 0) { throw 'Windows packaging failed' }
+          New-Item -ItemType Directory -Force hu-out | Out-Null
+          Get-ChildItem dist/release -File | Where-Object { $_.Extension -in '.msi', '.zip' } | ForEach-Object {
+            Copy-Item $_.FullName (Join-Path hu-out ('hu-' + $_.Name))
+          }
+          if (!(Get-ChildItem hu-out -Filter *.msi) -or !(Get-ChildItem hu-out -Filter *.zip)) { throw 'Missing MSI or ZIP' }
+          git rev-parse HEAD | Set-Content -Encoding ascii hu-out/SOURCE-COMMIT.txt
+          Get-ChildItem hu-out -File | Sort-Object Name | ForEach-Object {
+            '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name
+          } | Set-Content -Encoding ascii hu-out/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: gridcraft-hu-windows-x64
+          path: hu-out/
+          if-no-files-found: error
+          retention-days: 30

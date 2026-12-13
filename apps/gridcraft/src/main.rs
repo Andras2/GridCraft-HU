@@ -192,7 +192,13 @@ fn load_prefs(app: &mut SheetApp) {
         return;
     }
     // First run (or a ui.json without a usable language): follow the desktop's language.
-    app.ui.language = gridcraft_ui_egui::i18n::Language::system();
+    app.ui.language = if gridcraft_ui_egui::channel::HU_DISTRIBUTION {
+        app.session.prefs.default_font = "Times New Roman".into();
+        app.session.prefs.default_font_size = 12.0;
+        gridcraft_ui_egui::i18n::Language::Hu
+    } else {
+        gridcraft_ui_egui::i18n::Language::system()
+    };
     // ...and its light or dark appearance (#239), until a theme is chosen and saved in ui.json.
     app.ui.system_theme = true;
     let Some(dir) = config_dir() else { return };
@@ -527,6 +533,7 @@ fn main() -> eframe::Result<()> {
     // The restart helper a self-update spawns: it finishes the swap and relaunches, then exits.
     // A nightly has no updater, so it never runs this and never inherits a stable swap.
     if !nightly
+        && !gridcraft_ui_egui::channel::HU_DISTRIBUTION
         && let Some(done) = craft_update::self_update::finish(&gridcraft_ui_egui::UPDATE_APP, &std::env::args_os().skip(1).collect::<Vec<_>>())
     {
         if let Err(e) = done {
