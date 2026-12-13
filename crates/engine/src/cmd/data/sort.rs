@@ -1,6 +1,6 @@
 use super::{
     Anchor, AnchorMode, Arc, Cell, CellRef, Comment, EngineError, Formula, Hyperlink, Json, LineInfo, Ordering, RangeRef, Result, Session, Sheet,
-    Value, bad, bool_param, col_param, data_range, edit, guess_header, json, ok, sort_compare, split_sheet, str_param, target_sheet,
+    Value, bad, bool_param, col_param, data_range, edit, guess_header, json, ok, split_sheet, str_param, target_sheet,
 };
 
 #[derive(Clone)]
@@ -108,6 +108,7 @@ fn do_sort(s: &mut Session, sheet: usize, r: RangeRef, header: bool, keys: Vec<S
         return Err(bad("data.sort", "range too large"));
     }
     edit(s, |cx| {
+        let hungarian = cx.wb.region.tag == "hu-HU";
         let Some(sh) = cx.wb.sheet(sheet) else { return Ok(Json::Null) };
         if sh.merges.iter().any(|m| m.intersects(&body) && !m.is_single()) {
             return Err(EngineError::Other("To do this, all the merged cells need to be the same size.".into()));
@@ -137,11 +138,10 @@ fn do_sort(s: &mut Session, sheet: usize, r: RangeRef, header: bool, keys: Vec<S
                 let (va, ca) = &keyed[a as usize][ki];
                 let (vb, cb) = &keyed[b as usize][ki];
                 let plain = || {
+                    let order = gridcraft_core::collation::sort_compare_in_region(va, vb, hungarian);
                     if case && va.is_text() && vb.is_text() {
-                        sort_compare(va, vb).then_with(|| case_order(va.as_text().unwrap_or(""), vb.as_text().unwrap_or("")))
-                    } else {
-                        sort_compare(va, vb)
-                    }
+                        order.then_with(|| case_order(va.as_text().unwrap_or(""), vb.as_text().unwrap_or("")))
+                    } else { order }
                 };
                 let o = if k.by != "values" {
                     ca.cmp(cb)

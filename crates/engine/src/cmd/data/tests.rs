@@ -780,3 +780,22 @@ fn list_search_source_matches_list_items_within_budget() {
     // The spilled SEQUENCE is read cell by cell like stored values.
     assert_eq!(list_search_source(&wb, 0, CellRef::new(0, 2), &rules[1], 100).items, ["1", "2", "3", "4"]);
 }
+
+#[test]
+fn hungarian_data_sort_and_filter() {
+    let mut s = Session::new();
+    s.new_workbook_in_language("hu");
+    let expected = ["c", "cs", "d", "dz", "dzs", "o", "ó", "ö", "ő", "p", "s", "sz", "z", "zs"];
+    let mut values = vec![vec!["Név"]];
+    values.extend(expected.iter().rev().map(|w| vec![*w]));
+    s.execute("range.setValues", json!({"range": "A1", "values": values})).unwrap();
+    s.execute("data.filter", json!({"range": "A1:A15"})).unwrap();
+    let choices: Vec<_> = filter_values(&s.doc().unwrap().wb, 0, 0).into_iter().map(|(label, _)| label).collect();
+    assert_eq!(choices, expected);
+    for (order, wanted) in [("asc", expected.to_vec()), ("desc", expected.iter().rev().copied().collect())] {
+        s.execute("data.sort", json!({"range": "A1:A15", "header": true, "keys": [{"column": "A", "order": order}]})).unwrap();
+        let sh = s.doc().unwrap().wb.active().unwrap();
+        let got: Vec<_> = (1..15).map(|row| sh.value(CellRef::new(row, 0)).display()).collect();
+        assert_eq!(got, wanted);
+    }
+}

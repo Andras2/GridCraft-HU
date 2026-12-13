@@ -860,8 +860,8 @@ mod tests {
     #[test]
     fn hungarian_full_catalog() {
         let language = Language::Hu;
-        assert_eq!(super::DESCRIPTIONS.len(), 550);
-        assert_eq!(super::ARGUMENTS.len(), 286);
+        assert!(super::DESCRIPTIONS.windows(2).all(|w| w[0].0 < w[1].0));
+        assert!(super::ARGUMENTS.windows(2).all(|w| w[0].0 < w[1].0));
         for &(english, translated) in super::DESCRIPTIONS {
             assert_eq!(language.function_description(english), Some(translated));
         }

@@ -123,31 +123,8 @@ fn insert_function_item(app: &mut SheetApp, ui: &mut Ui, category: &str) {
     }
 }
 
-/// Hungarian collation for worksheet function identifiers: vowel length is secondary;
-/// the multi-character Hungarian letters occupy their own primary positions.
-pub(crate) fn hungarian_sort_key(name: &str) -> (Vec<u16>, Vec<u8>, String) {
-    let lower = name.to_lowercase();
-    let alphabet = ["a", "b", "c", "cs", "d", "dz", "dzs", "e", "f", "g", "gy", "h", "i", "j", "k", "l", "ly", "m", "n", "ny", "o", "ö", "p", "q", "r", "s", "sz", "t", "ty", "u", "ü", "v", "w", "x", "y", "z", "zs"];
-    let mut primary = Vec::new();
-    let mut secondary = Vec::new();
-    let mut rest = lower.as_str();
-    while !rest.is_empty() {
-        if let Some(letter) = ["dzs", "cs", "dz", "gy", "ly", "ny", "sz", "ty", "zs"].into_iter().find(|l| rest.starts_with(*l)) {
-            if let Some(i) = alphabet.iter().position(|a| *a == letter) { primary.push(128 + i as u16); }
-            secondary.push(0);
-            rest = &rest[letter.len()..];
-            continue;
-        }
-        let Some(ch) = rest.chars().next() else { break };
-        let (base, long) = match ch { 'á' => ('a', 1), 'é' => ('e', 1), 'í' => ('i', 1), 'ó' => ('o', 1), 'ő' => ('ö', 1), 'ú' => ('u', 1), 'ű' => ('ü', 1), _ => (ch, 0) };
-        let mut buf = [0; 4];
-        let base_str: &str = base.encode_utf8(&mut buf);
-        primary.push(alphabet.iter().position(|a| *a == base_str).map_or_else(|| if base.is_ascii() { base as u16 } else { 512 + (base as u32).min(65000) as u16 }, |i| 128 + i as u16));
-        secondary.push(long);
-        rest = &rest[ch.len_utf8()..];
-    }
-    (primary, secondary, lower)
-}
+/// Shared Hungarian ordering, also used by worksheet sorting.
+pub(crate) use gridcraft_engine::core::collation::hungarian_sort_key;
 
 /// The menu of one category: its functions, then Insert Function….
 pub fn category_menu(app: &mut SheetApp, ui: &mut Ui, id: &str) {

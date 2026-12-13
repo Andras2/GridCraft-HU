@@ -194,6 +194,28 @@ mod tests {
     }
 
     #[test]
+    fn hungarian_live_catalog_coverage() {
+        let language = Language::Hu;
+        let mut missing = Vec::new();
+        for f in gridcraft_engine::cmd::formulas::function_list() {
+            let name = f["name"].as_str().unwrap_or_default();
+            let desc = f["description"].as_str().unwrap_or_default();
+            if language.function_description(desc).is_none() {
+                missing.push(format!("{name}: {desc}"));
+            }
+            let sig = f["signature"].as_str().unwrap_or_default();
+            if let Some((_, args)) = split_signature(sig) {
+                for arg in args {
+                    if translate_argument(arg, language).is_none() {
+                        missing.push(format!("{name}: argument {arg}"));
+                    }
+                }
+            }
+        }
+        assert!(missing.is_empty(), "Missing Hungarian help:\n{}", missing.join("\n"));
+    }
+
+    #[test]
     fn hungarian_scalar_input_and_display() {
         let mut wb = Workbook::new();
         wb.region = &gridcraft_engine::core::region::HU_HU;

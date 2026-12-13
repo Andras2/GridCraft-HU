@@ -22,3 +22,22 @@ fn hungarian_input_roundtrip() {
     assert_eq!(hu.list_separator(), ';');
     assert_eq!(hu.decimal_separator(), ',');
 }
+
+#[test]
+fn hungarian_modern_aliases() {
+    let hu = FormulaLocale::Hu;
+    for (canonical, local) in [
+        ("SORTBY", "RENDEZÉS.ALAP.SZERINT"), ("SEQUENCE", "SORSZÁMLISTA"),
+        ("UNIQUE", "EGYEDI"), ("HSTACK", "VÍZSZ.HALMOZÁS"), ("VSTACK", "FÜGG.HALMOZÁS"),
+    ] {
+        assert_eq!(hu.function_name(canonical), local);
+        assert_eq!(hu.canonical_name(local), canonical);
+        let actual = parse_input(&format!("{local}(A1:A3)"), hu, |_| false).unwrap();
+        assert_eq!(actual, parse(&format!("{canonical}(A1:A3)")).unwrap());
+    }
+    let mut names = std::collections::HashSet::new();
+    for &(canonical, local) in hu.aliases() {
+        assert!(names.insert(local.to_lowercase()), "duplicate Hungarian alias: {local}");
+        assert_eq!(hu.canonical_name(local), canonical);
+    }
+}

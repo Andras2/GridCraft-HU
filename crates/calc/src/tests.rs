@@ -3897,3 +3897,19 @@ fn computed_criterion_that_reenters_itself_is_not_met() {
     t.set("B60", "=DCOUNT($F$2:$G$7,\"age\",N46:N47)");
     assert_eq!(t.num("B60"), 0.0);
 }
+
+#[test]
+fn hungarian_sort_functions() {
+    let mut t = T::new();
+    t.wb.region = &gridcraft_core::region::HU_HU;
+    for (row, word) in ["sz", "s", "ő", "p", "ö", "cs", "c"].iter().enumerate() {
+        t.set(&format!("A{}", row + 1), word);
+    }
+    t.set("B1", "=SORT(A1:A7)");
+    t.set("C1", "=SORTBY(A1:A7,A1:A7,-1)");
+    let expected = ["c", "cs", "ö", "ő", "p", "s", "sz"];
+    for (row, word) in expected.iter().enumerate() {
+        assert_eq!(t.get(&format!("B{}", row + 1)), Value::from(*word));
+        assert_eq!(t.get(&format!("C{}", row + 1)), Value::from(expected[6 - row]));
+    }
+}

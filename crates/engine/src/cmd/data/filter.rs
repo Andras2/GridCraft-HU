@@ -937,13 +937,15 @@ fn column_filter_choices(wb: &Workbook, sheet: usize, col: u32, eligible_only: b
         ));
     }
     let mut values: Vec<_> = seen.into_iter().collect();
+    let hungarian = wb.region.tag == "hu-HU";
+    let text_order = |a: &str, b: &str| gridcraft_core::collation::compare_text_in_region(a, b, hungarian);
     values.sort_by(|(id_a, (sort_a, choice_a, _)), (id_b, (sort_b, choice_b, _))| {
         sort_a
             .0
             .cmp(&sort_b.0)
             .then(sort_a.1.cmp(&sort_b.1))
-            .then_with(|| gridcraft_core::compare_text(&sort_a.2, &sort_b.2))
-            .then_with(|| gridcraft_core::compare_text(&choice_a.label, &choice_b.label))
+            .then_with(|| text_order(&sort_a.2, &sort_b.2))
+            .then_with(|| text_order(&choice_a.label, &choice_b.label))
             .then_with(|| id_a.cmp(id_b))
     });
     let mut label_counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
