@@ -16,6 +16,7 @@ mod es;
 mod es_functions;
 mod fr;
 mod hu;
+mod hu_functions;
 mod it;
 mod ja;
 mod ko;
@@ -277,6 +278,7 @@ impl Language {
         match self {
             Self::Es => Some((es_functions::DESCRIPTIONS, es_functions::ARGUMENTS)),
             Self::PtBr => Some((pt_functions::DESCRIPTIONS, pt_functions::ARGUMENTS)),
+            Self::Hu => Some((hu_functions::DESCRIPTIONS, hu_functions::ARGUMENTS)),
             _ => None,
         }
     }
