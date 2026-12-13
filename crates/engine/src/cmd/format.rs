@@ -213,6 +213,8 @@ pub fn specs() -> Vec<CommandSpec> {
 }
 
 const ACCOUNTING: &str = "_(\"$\"* #,##0.00_);_(\"$\"* \\(#,##0.00\\);_(\"$\"* \"-\"??_);_(@_)";
+/// Hungarian forint accounting preset, with an invariant Excel currency tag.
+pub const HU_ACCOUNTING_FORMAT: &str = r#"_-* #,##0.00 [$Ft-40E]_-;-* #,##0.00 [$Ft-40E]_-;_-* "-"?? [$Ft-40E]_-;_-@_-"#;
 const COMMA: &str = "_(* #,##0.00_);_(* \\(#,##0.00\\);_(* \"-\"??_);_(@_)";
 
 /// Accounting Number Format with the currency symbol to use (Excel's own button takes the system
@@ -228,6 +230,9 @@ fn accounting(s: &mut Session, p: &Json) -> Result<Json> {
 }
 
 fn accounting_format(symbol: &str) -> String {
+    if symbol == "Ft" {
+        return HU_ACCOUNTING_FORMAT.into();
+    }
     let symbol = format!("\"{symbol}\"");
     format!("_({symbol}* #,##0.00_);_({symbol}* \\(#,##0.00\\);_({symbol}* \"-\"??_);_(@_)")
 }

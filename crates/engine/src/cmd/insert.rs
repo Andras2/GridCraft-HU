@@ -36,7 +36,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Table",
             ["Insert", "Tables"],
             Some("Cmd+T"),
-            "{range?, header?: true, style?: \"TableStyleMedium2\", name?}",
+            "{range?, header?: true, style?: \"TableStyleMedium2\", name?, language?}",
             has_doc,
             insert_table
         ),
@@ -45,7 +45,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Format as Table",
             ["Home", "Styles"],
             None,
-            "{range?, style: \"TableStyleMedium2\", header?} (inside a table: restyles it)",
+            "{range?, style: \"TableStyleMedium2\", header?, language?} (inside a table: restyles it)",
             has_doc,
             format_as_table
         ),
@@ -474,6 +474,19 @@ mod tests {
         let other = s.execute("cell.get", json!({"sheet": "Two", "cell": "A1"})).unwrap();
         assert_eq!(other["formula"], "=Sheet1!A3");
         assert_eq!(other["value"], json!(20.0));
+    }
+
+    #[test]
+    fn hungarian_table_headers() {
+        let mut s = Session::new();
+        s.new_workbook();
+        s.execute("range.setValues", json!({"range": "A1:B2", "values": [[10, 20], [30, 40]]})).unwrap();
+        s.execute("insert.table", json!({"range": "A1:B2", "header": false, "language": "hu"})).unwrap();
+        let get = |s: &mut Session, a: &str| s.execute("cell.get", json!({"cell": a})).unwrap();
+        assert_eq!(get(&mut s, "A1")["value"], "Oszlop1");
+        assert_eq!(get(&mut s, "B1")["value"], "Oszlop2");
+        assert_eq!(get(&mut s, "A2")["value"], json!(10.0));
+        assert_eq!(get(&mut s, "B3")["value"], json!(40.0));
     }
 
     #[test]

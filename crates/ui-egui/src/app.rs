@@ -168,7 +168,7 @@ impl SheetApp {
         // One window always shows a workbook, unless each workbook has a native window of its own
         // (`doc_windows` decides what having none left means).
         if self.session.active().is_none() && !self.native_windows {
-            self.session.new_workbook();
+            self.session.new_workbook_in_language(self.ui.language.code());
         }
         self.follow_active_window();
     }
@@ -181,7 +181,7 @@ impl SheetApp {
             return;
         }
         let Some(d) = self.session.active() else { return };
-        let title = format!("{}{}", d.display_title(), if d.is_dirty() { " — Edited" } else { "" });
+        let title = if d.is_dirty() { format!("{} — {}", d.display_title(), self.ui.language.tr("Edited")) } else { d.display_title() };
         let title = crate::channel::window_title(&title);
         if self.grid.last_title.as_deref() != Some(title.as_str()) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
@@ -362,6 +362,24 @@ mod lifecycle_tests {
         let mut session = Session::new();
         session.new_workbook();
         SheetApp::new(session, Services::default())
+    }
+
+    #[test]
+    fn hungarian_new_workbook_and_sheet_defaults() {
+        let mut app = SheetApp::new(Session::new(), Services::default());
+        app.ui.language = i18n::Language::Hu;
+        app.run("file.new", json!({})).unwrap();
+        let doc = app.session.active().unwrap();
+        assert_eq!(doc.display_title(), "Munka1");
+        assert_eq!(doc.wb.sheets[0].name, "Munka1");
+        app.run("home.insertSheet", json!({})).unwrap();
+        assert_eq!(app.session.active().unwrap().wb.sheets[1].name, "Munka2");
+        app.run("home.insertSheet", json!({"name": "Árvíztűrő"})).unwrap();
+        assert_eq!(app.session.active().unwrap().wb.sheets[2].name, "Árvíztűrő");
+        app.ui.language = i18n::Language::En;
+        app.run("file.new", json!({})).unwrap();
+        assert_eq!(app.session.active().unwrap().display_title(), "Book1");
+        assert_eq!(app.session.active().unwrap().wb.sheets[0].name, "Sheet1");
     }
 
     /// One headless pass; a test has no renderer for the texture atlas delta (0.37 panics when it

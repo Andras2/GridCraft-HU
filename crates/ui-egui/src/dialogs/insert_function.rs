@@ -64,13 +64,16 @@ pub(super) fn insert_function(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dia
             || locale.function_name(&f.name).to_lowercase().contains(&q)
             || language.function_description(&f.description).unwrap_or(&f.description).to_lowercase().contains(&q)
     };
-    let hits: Vec<&lib::FnEntry> = if category == MOST_RECENTLY_USED {
+    let mut hits: Vec<&lib::FnEntry> = if category == MOST_RECENTLY_USED {
         lib::recent(app).iter().filter_map(|n| lib::find(n)).filter(|f| matches(f)).collect()
     } else {
         let id = lib::category_id(&category);
         // The catalog is fixed (some 500 functions), so All lists every one.
         lib::all().iter().filter(|f| id.is_none_or(|id| f.category == id) && matches(f)).collect()
     };
+    if language == crate::i18n::Language::Hu && category != MOST_RECENTLY_USED {
+        hits.sort_by_cached_key(|f| lib::hungarian_sort_key(locale.function_name(&f.name)));
+    }
     let t = crate::theme::Tokens::get(ui.ctx());
     let font = egui::TextStyle::Body.resolve(ui.style());
     let rows: Vec<(&str, &str)> = hits.iter().map(|f| (locale.function_name(&f.name), language.tr(lib::category_label(&f.category)))).collect();

@@ -46,6 +46,7 @@ pub(super) fn insert_table(s: &mut Session, p: &Json) -> Result<Json> {
     if !header && d.wb.sheet(sheet).is_some_and(moves_a_table) {
         return Err(EngineError::Other("This operation isn't allowed: it would shift cells in a table on your worksheet.".into()));
     }
+    let column_prefix = if str_param(p, "language") == Some("hu") { "Oszlop" } else { "Column" };
     let style = str_param(p, "style").unwrap_or("TableStyleMedium2").to_string();
     let id = d.wb.next_object_id();
     edit(s, |cx| {
@@ -68,7 +69,7 @@ pub(super) fn insert_table(s: &mut Session, p: &Json) -> Result<Json> {
             rewrite(cx, &name, &e)?;
             let sh = cx.sheet_mut(sheet)?;
             for (i, c) in (r.start.col..=r.end.col).enumerate() {
-                sh.set_value(CellRef::new(r.start.row, c), gridcraft_core::Value::text(format!("Column{}", i + 1)));
+                sh.set_value(CellRef::new(r.start.row, c), gridcraft_core::Value::text(format!("{column_prefix}{}", i + 1)));
             }
             cx.structural = true;
             RangeRef::new(r.start, CellRef::new((r.end.row + 1).min(MAX_ROWS - 1), r.end.col))
@@ -89,7 +90,7 @@ pub(super) fn insert_table(s: &mut Session, p: &Json) -> Result<Json> {
         for c in r.start.col..=r.end.col {
             let mut n = sh.value(CellRef::new(r.start.row, c)).display();
             if n.is_empty() {
-                n = format!("Column{}", c - r.start.col + 1);
+                n = format!("{column_prefix}{}", c - r.start.col + 1);
             }
             let base = n.clone();
             let key = base.to_ascii_lowercase();

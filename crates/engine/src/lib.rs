@@ -654,14 +654,26 @@ impl Session {
     }
     /// A new blank workbook titled `BookN`.
     pub fn new_workbook(&mut self) -> usize {
-        let n = (1..).find(|n| !self.docs.iter().any(|d| d.title == format!("Book{n}") && d.path.is_none())).unwrap_or(1);
+        self.new_workbook_in_language("en")
+    }
+
+    /// Localized names for new blank documents only. Existing file and sheet names never change.
+    pub fn new_workbook_in_language(&mut self, language: &str) -> usize {
+        let prefix = if language == "hu" { "Munka" } else { "Book" };
+        let sheet_prefix = if language == "hu" { "Munka" } else { "Sheet" };
+        let n = (1..).find(|n| !self.docs.iter().any(|d| d.title == format!("{prefix}{n}") && d.path.is_none())).unwrap_or(1);
         let mut wb = Workbook::new();
         wb.props.author = self.prefs.user_name.clone();
-        for _ in 1..self.prefs.sheets_in_new_workbook.clamp(1, 255) {
-            let name = wb.next_sheet_name();
+        if language == "hu" {
+            if let Some(sheet) = wb.sheet_mut(0) {
+                sheet.name = format!("{sheet_prefix}1");
+            }
+        }
+        for i in 2..=self.prefs.sheets_in_new_workbook.clamp(1, 255) {
+            let name = format!("{sheet_prefix}{i}");
             wb.sheets.push(Arc::new(gridcraft_model::Sheet::new(name)));
         }
-        self.add_document(DocState::new(wb, None, format!("Book{n}"), Trust::Local))
+        self.add_document(DocState::new(wb, None, format!("{prefix}{n}"), Trust::Local))
     }
 
     /// Journals a command, then trims the oldest entries past either cap. A recording in progress

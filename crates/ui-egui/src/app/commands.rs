@@ -60,6 +60,27 @@ impl SheetApp {
         let before = self.session.active_window();
         let zoom_from = matches!(id, "view.zoom" | "view.zoom100" | "view.zoomToSelection").then(|| crate::grid::Trace::key(self));
         let mut params = params;
+        if self.ui.language == i18n::Language::Hu {
+            if id == "file.new" && params.get("sample").is_none_or(Json::is_null) && params.get("language").is_none() {
+                if !params.is_object() { params = json!({}); }
+                params["language"] = json!("hu");
+            }
+            if id == "home.insertSheet" && params.get("name").is_none_or(Json::is_null)
+                && let Some(doc) = self.session.active()
+            {
+                let name = (1..).map(|n| format!("Munka{n}")).find(|name| doc.wb.sheet_index(name).is_none());
+                if !params.is_object() { params = json!({}); }
+                params["name"] = json!(name);
+            }
+            if matches!(id, "insert.table" | "home.formatAsTable") && params.get("language").is_none() {
+                if !params.is_object() { params = json!({}); }
+                params["language"] = json!("hu");
+            }
+            if id == "home.accounting" && params.get("symbol").is_none_or(Json::is_null) {
+                if !params.is_object() { params = json!({}); }
+                params["symbol"] = json!("Ft");
+            }
+        }
         if id == "view.zoomToSelection"
             && crate::grid::DISPLAY_SCALE > crate::grid::COMPACT_DISPLAY_SCALE
             && params.get("fitZoomMultiplier").is_none()

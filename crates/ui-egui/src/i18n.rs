@@ -9,6 +9,9 @@
 
 use serde::{Deserialize, Serialize};
 
+// A literal currency LCID and invariant number tokens, never Hungarian separators in XLSX codes.
+pub(crate) use gridcraft_engine::cmd::format::HU_ACCOUNTING_FORMAT;
+
 mod cs;
 mod de;
 mod el;
@@ -200,6 +203,20 @@ impl Language {
             Self::Hu => gridcraft_engine::formula::FormulaLocale::Hu,
             _ => gridcraft_engine::formula::FormulaLocale::En,
         }
+    }
+
+    /// Canonical XLSX number format presets for the selected interface language.
+    pub(crate) fn number_format_code(self, name: &str) -> &str {
+        if self == Self::Hu {
+            match name {
+                "Currency" => return "#,##0.00 [$Ft-40E]",
+                "Accounting" => return HU_ACCOUNTING_FORMAT,
+                "Short Date" => return "yyyy.mm.dd.",
+                "Time" => return "hh:mm:ss",
+                _ => {}
+            }
+        }
+        gridcraft_engine::cmd::format::format_code_for(name)
     }
 
     /// Translates an interface label; untranslated labels fall back to English.
@@ -407,6 +424,12 @@ pub fn current(ctx: &egui::Context) -> Language {
     ctx.data(|d| d.get_temp(lang_key())).unwrap_or_default()
 }
 
+/// Translates static interface chrome in widgets that only have a Ui.
+/// Do not use for user-entered workbook contents or command identifiers.
+pub(crate) fn tr_ui<'a>(ui: &egui::Ui, text: &'a str) -> &'a str {
+    current(ui.ctx()).tr(text)
+}
+
 /// Sets the language for the current frame; call once per frame before anything is drawn.
 pub fn set_current(ctx: &egui::Context, language: Language) {
     ctx.data_mut(|d| d.insert_temp(lang_key(), language));
@@ -436,6 +459,35 @@ fn name_sort_key(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hungarian_remaining_ui_labels() {
+        let hu = Language::Hu;
+        assert_eq!(hu.tr("Find what:"), "Keresett szöveg:");
+        assert_eq!(hu.tr("Replace with:"), "Csere erre:");
+        assert_eq!(hu.tr("Rectangle"), "Téglalap");
+        assert_eq!(hu.tr("Rounded Rectangle"), "Lekerekített téglalap");
+        assert_eq!(hu.tr_fill("{count} cell(s) found", &[("count", "3")]), "3 cella található");
+        let error = "The reference isn't valid. Select a cell in a range with labeled columns, or pass `source`.";
+        assert!(hu.tr_error(error).starts_with("A hivatkozás érvénytelen."));
+        assert!(hu.tr_error(error).contains("`source`"));
+        assert_eq!(Language::En.tr_error(error), error);
+        assert_eq!(Language::En.tr("Rectangle"), "Rectangle");
+    }
+
+    #[test]
+    fn hungarian_format_presets_and_save_question() {
+        use gridcraft_engine::core::{DateSystem, Value};
+        use gridcraft_engine::numfmt::{format_value, NumberFormat};
+        let hu = Language::Hu;
+        assert_eq!(hu.number_format_code("Short Date"), "yyyy.mm.dd.");
+        assert_eq!(Language::En.number_format_code("Currency"), "\"$\"#,##0.00");
+        let code = hu.number_format_code("Currency");
+        let shown = format_value(&Value::Number(1234.5), &NumberFormat::parse(code), DateSystem::D1900).text;
+        assert_eq!(shown.trim(), "1,234.50 Ft");
+        assert_eq!(hu.tr_fill("Do you want to save the changes you made to {title}?", &[("title", "Munka1")]), "Menti a(z) „Munka1” munkafüzet módosításait?");
+        assert_eq!(hu.tr("Cancel"), "Mégse");
+    }
 
     /// Every shipped catalog names GridCraft's own Diagram and Decorative Text features, and
     /// Diagram never repeats that catalog's chart word (both sit on the Insert tab).

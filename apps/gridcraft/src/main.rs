@@ -595,7 +595,7 @@ fn main() -> eframe::Result<()> {
     load_prefs(&mut app);
     // Stamp the startup workbook's author from the persisted user name.
     if app.session.documents().is_empty() {
-        app.session.new_workbook();
+        app.session.new_workbook_in_language(app.ui.language.code());
     }
     app.after_engine(); // Show warnings from the sample.
     // Nightly session health: the record is written before the window exists and finished by

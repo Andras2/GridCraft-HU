@@ -21,6 +21,16 @@ pub(crate) fn canonical(
     if locale == FormulaLocale::En || wb.sheet(sheet).is_some_and(|sh| wb.styles.get(sh.style_id(cell)).num_fmt.as_str() == "@") {
         return Ok(text.to_string());
     }
+    if locale == FormulaLocale::Hu {
+        let value = text.trim();
+        if value.eq_ignore_ascii_case("IGAZ") { return Ok("TRUE".into()); }
+        if value.eq_ignore_ascii_case("HAMIS") { return Ok("FALSE".into()); }
+        if let Some((error, len)) = locale.error_prefix(value)
+            && len == value.chars().count()
+        {
+            return Ok(error.as_str().into());
+        }
+    }
     let body = text;
     // Decimal-comma number entry follows the same preference, without rewriting text or dates.
     let normalized = body.trim().replace(locale.decimal_separator(), ".");
@@ -43,6 +53,22 @@ pub(crate) fn canonical(
         return Ok(normalized);
     }
     Ok(text.to_string())
+}
+
+/// Localize the displayed scalar tokens in the grid, leaving custom formats and text intact.
+pub(crate) fn hungarian_cell_text(text: &str, value: &gridcraft_engine::core::Value, code: &str) -> String {
+    use gridcraft_engine::core::Value;
+    match value {
+        Value::Bool(true) if text == "TRUE" => "IGAZ".into(),
+        Value::Bool(false) if text == "FALSE" => "HAMIS".into(),
+        Value::Error(error) if text == error.as_str() => FormulaLocale::Hu.error_name(*error).into(),
+        Value::Number(_) if matches!(code, "General" | "0" | "0.00" | "#,##0" | "#,##0.00" | "0%" | "0.00%" | "0.00E+00" | "#,##0.00 [$Ft-40E]")
+            || code == crate::i18n::HU_ACCOUNTING_FORMAT => {
+            // Single-byte replacements preserve the accounting fill's byte offset.
+            text.chars().map(|c| match c { '.' => ',', ',' => ' ', other => other }).collect()
+        }
+        _ => text.to_string(),
+    }
 }
 
 pub(crate) fn display(text: &str, locale: FormulaLocale, wb: &Workbook, sheet: usize) -> String {
@@ -180,6 +206,23 @@ mod tests {
         assert!(sumifs.ends_with("(sum_range; criteria_range1; criteria1; ...)"), "{sumifs}");
         assert_eq!(description("SUMIFS", Es, Language::Es).as_deref(), Some("Adds the cells that meet every condition."));
         assert_eq!(sig("IF", En, Language::En), "IF(logical_test, [value_if_true], [value_if_false])");
+    }
+
+    #[test]
+    fn hungarian_scalar_input_and_display() {
+        use gridcraft_engine::core::Value;
+        let wb = Workbook::new();
+        let at = CellRef::new(0, 0);
+        let entry = |s: &str| canonical(s, FormulaLocale::Hu, &wb, 0, at).ok();
+        assert_eq!(entry("IGAZ").as_deref(), Some("TRUE"));
+        assert_eq!(entry("#ZÉRÓOSZTÓ!").as_deref(), Some("#DIV/0!"));
+        assert_eq!(entry("'IGAZ").as_deref(), Some("'IGAZ"));
+        assert_eq!(entry("12,5").as_deref(), Some("12.5"));
+        assert_eq!(hungarian_cell_text("1,234.50 Ft", &Value::Number(1234.5), "#,##0.00 [$Ft-40E]"), "1 234,50 Ft");
+        assert_eq!(hungarian_cell_text("12.5", &Value::Number(12.5), "General"), "12,5");
+        assert_eq!(hungarian_cell_text("TRUE", &Value::Bool(true), "General"), "IGAZ");
+        assert_eq!(hungarian_cell_text("1,234.50", &Value::from("1,234.50"), "General"), "1,234.50");
+        assert_eq!(hungarian_cell_text("2026.12.13.", &Value::Number(46000.0), "yyyy.mm.dd."), "2026.12.13.");
     }
 
     #[test]

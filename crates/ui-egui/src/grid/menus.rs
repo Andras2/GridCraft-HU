@@ -40,40 +40,44 @@ pub(super) fn filter_menu(app: &mut SheetApp, ui: &mut egui::Ui, geo: &Geo, was_
     let response = area.show(ui.ctx(), |ui| {
         egui::Frame::popup(ui.style()).show(ui, |ui| {
             ui.set_width(230.0);
-            let ascending = ui.button("↑  Sort Ascending");
+            let lang = crate::i18n::current(ui.ctx());
+            let ascending = ui.button(format!("↑  {}", lang.tr("Sort Ascending")));
             if ascending.clicked() {
                 let _ = app.run("data.sortAscending", json!({"column": col_to_letters(col)}));
                 close = true;
             }
-            let descending = ui.button("↓  Sort Descending");
+            let descending = ui.button(format!("↓  {}", lang.tr("Sort Descending")));
             if descending.clicked() {
                 let _ = app.run("data.sortDescending", json!({"column": col_to_letters(col)}));
                 close = true;
             }
             ui.separator();
-            ui.label(egui::RichText::new("Filter").strong());
+            ui.label(egui::RichText::new(lang.tr("Filter")).strong());
             let mut checks = app.grid.filter_checks.clone().unwrap_or_else(|| gridcraft_engine::cmd::data::filter_choices(&wb, si, col));
             // A search narrows the list; Select All and Apply then only cover the matches.
             let mut search = app.grid.filter_search.clone();
-            let field = ui.add(egui::TextEdit::singleline(&mut search).hint_text("Search").desired_width(f32::INFINITY));
+            let field = ui.add(egui::TextEdit::singleline(&mut search).hint_text(lang.tr("Search")).desired_width(f32::INFINITY));
             if !was_open {
                 field.request_focus();
             }
             let needle = search.trim().to_lowercase();
-            let matches = |v: &str| needle.is_empty() || v.to_lowercase().contains(&needle);
-            let all = checks.iter().filter(|c| matches(&c.label)).all(|c| c.checked);
+            let matches = |c: &gridcraft_engine::cmd::data::FilterChoice| {
+                needle.is_empty() || filter_choice_label(lang, c).to_lowercase().contains(&needle)
+            };
+            let all = checks.iter().filter(|c| matches(c)).all(|c| c.checked);
             let mut all_new = all;
-            let label = if needle.is_empty() { "(Select All)" } else { "(Select All Search Results)" };
+            let label = lang.tr(if needle.is_empty() { "(Select All)" } else { "(Select All Search Results)" });
             if ui.checkbox(&mut all_new, label).changed() {
-                for c in checks.iter_mut().filter(|c| matches(&c.label)) {
+                for c in checks.iter_mut().filter(|c| matches(c)) {
                     c.checked = all_new;
                 }
             }
             // Full width: shrunk to the longest value, the scroll bar sat mid-menu and the wheel only
             // worked over the values themselves (#432).
             egui::ScrollArea::vertical().max_height(220.0).auto_shrink([false, true]).show(ui, |ui| {
-                for c in checks.iter_mut().filter(|c| matches(&c.label)) {
-                    ui.checkbox(&mut c.checked, c.label.as_str());
+                for c in checks.iter_mut().filter(|c| matches(c)) {
+                    let label = filter_choice_label(lang, c).into_owned();
+                    ui.checkbox(&mut c.checked, label);
                 }
             });
             app.grid.filter_checks = Some(checks.clone());
@@ -82,25 +86,27 @@ pub(super) fn filter_menu(app: &mut SheetApp, ui: &mut egui::Ui, geo: &Geo, was_
                 .iter()
                 .cloned()
                 .map(|mut c| {
-                    c.checked &= matches(&c.label);
+                    let matched = matches(&c);
+                    c.checked &= matched;
                     c
                 })
                 .collect();
             ui.separator();
             ui.horizontal(|ui| {
-                let clear = ui.button(crate::i18n::current(ui.ctx()).tr("Clear Filter"));
+                let clear = ui.button(lang.tr("Clear Filter"));
                 if clear.clicked() {
                     let _ = app.run("data.filterBy", json!({"column": col_to_letters(col), "clear": true}));
                     close = true;
                 }
                 // Nothing checked would hide every row, so Enter (unlike a click on Apply) does nothing then.
                 let any = visible_checks.iter().any(|c| c.checked);
-                let apply = ui.button("Apply");
+                let apply = ui.button(lang.tr("Apply"));
                 app.grid.filter_buttons = vec![ascending.id, descending.id, clear.id, apply.id];
                 if apply.clicked() || (enter && any) {
                     let mut merged = gridcraft_engine::cmd::data::filter_choices_selection(&wb, si, col, &visible_checks);
                     for c in &mut merged {
-                        c.checked &= matches(&c.label);
+                        let matched = matches(c);
+                        c.checked &= matched;
                     }
                     let active_checks: Vec<_> = merged.iter().map(|c| (c, c.checked)).collect();
                     let p = gridcraft_engine::cmd::data::filter_choices_params(&col_to_letters(col), &active_checks);
@@ -115,6 +121,53 @@ pub(super) fn filter_menu(app: &mut SheetApp, ui: &mut egui::Ui, geo: &Geo, was_
         app.grid.filter_search.clear();
         app.grid.filter_buttons.clear();
         app.grid.filter_menu = None;
+    }
+}
+
+/// Localizes the special blank-group label without changing the engine's filter identities.
+/// A literal cell containing the translated blank label is quoted, just as the engine quotes
+/// literal `(Blanks)` values in English.
+fn filter_choice_label<'a>(
+    lang: crate::i18n::Language,
+    choice: &'a gridcraft_engine::cmd::data::FilterChoice,
+) -> std::borrow::Cow<'a, str> {
+    let blank = lang.tr("(Blanks)");
+    if choice.value.is_none() && choice.identity.is_none() {
+        return std::borrow::Cow::Borrowed(blank);
+    }
+    let label = choice.label.as_str();
+    if blank != "(Blanks)" && label.trim_matches('\'').to_lowercase() == blank.to_lowercase() {
+        std::borrow::Cow::Owned(format!("'{label}'"))
+    } else {
+        std::borrow::Cow::Borrowed(label)
+    }
+}
+
+#[cfg(test)]
+mod filter_localization_tests {
+    use super::filter_choice_label;
+    use crate::i18n::Language;
+    use gridcraft_engine::cmd::data::FilterChoice;
+
+    #[test]
+    fn hungarian_filter_labels() {
+        let hu = Language::Hu;
+        assert_eq!(hu.tr("Sort Ascending"), "Növekvő rendezés");
+        assert_eq!(hu.tr("Sort Descending"), "Csökkenő rendezés");
+        assert_eq!(hu.tr("(Select All)"), "(Az összes kijelölése)");
+        assert_eq!(hu.tr("(Select All Search Results)"), "(Az összes találat kijelölése)");
+        let blank = FilterChoice { label: "(Blanks)".into(), value: None, identity: None, checked: true };
+        assert_eq!(filter_choice_label(hu, &blank).as_ref(), "(Üresek)");
+        assert_eq!(filter_choice_label(Language::En, &blank).as_ref(), "(Blanks)");
+        let literal = FilterChoice {
+            label: "(Üresek)".into(), value: Some("(Üresek)".into()), identity: Some("literal".into()), checked: true,
+        };
+        assert_eq!(filter_choice_label(hu, &literal).as_ref(), "'(Üresek)'");
+        assert_eq!(filter_choice_label(Language::En, &literal).as_ref(), "(Üresek)");
+        let text = FilterChoice {
+            label: "Search".into(), value: Some("Search".into()), identity: Some("text".into()), checked: true,
+        };
+        assert_eq!(filter_choice_label(hu, &text).as_ref(), "Search");
     }
 }
 
