@@ -212,6 +212,7 @@ impl Language {
                 "Currency" => return "#,##0.00 [$Ft-40E]",
                 "Accounting" => return HU_ACCOUNTING_FORMAT,
                 "Short Date" => return "yyyy.mm.dd.",
+                "Long Date" => return "yyyy. mmmm d., dddd",
                 "Time" => return "hh:mm:ss",
                 _ => {}
             }

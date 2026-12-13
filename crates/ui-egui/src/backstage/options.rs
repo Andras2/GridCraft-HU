@@ -10,6 +10,30 @@ pub(super) fn options(app: &mut SheetApp, ui: &mut Ui) {
     let lang = app.ui.language;
     section(ui, lang, "Options|General");
     general_options(app, ui, lang);
+    ui.add_space(12.0);
+    section(ui, lang, "When creating new workbooks");
+    ui.horizontal(|ui| {
+        let label = ui.label(lang.tr("Default workbook font"));
+        let mut choices = crate::fonts::families();
+        choices.sort_by_key(|s| s.to_lowercase());
+        choices.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+        let current = app.session.prefs.default_font.clone();
+        egui::ComboBox::from_id_salt("default_workbook_font").width(200.0).selected_text(&current).show_ui(ui, |ui| {
+            for name in choices {
+                if ui.selectable_label(current.eq_ignore_ascii_case(&name), &name).clicked() {
+                    app.session.prefs.default_font = name;
+                }
+            }
+        }).response.labelled_by(label.id);
+    });
+    ui.horizontal(|ui| {
+        let label = ui.label(lang.tr("Default workbook font size"));
+        ui.add(egui::DragValue::new(&mut app.session.prefs.default_font_size).range(1.0..=409.0).speed(0.5).suffix(" pt")).labelled_by(label.id);
+    });
+    dim(ui, lang.tr("Changes apply to new workbooks only."));
+    if lang == Language::Hu {
+        dim(ui, lang.tr("Hungarian regional formats apply to new and reopened workbooks."));
+    }
     ui.add_space(6.0);
     let mut formula_bar = app.session.prefs.formula_bar;
     if ui.checkbox(&mut formula_bar, lang.tr("Show formula bar")).changed() {

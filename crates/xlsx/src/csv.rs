@@ -315,10 +315,15 @@ pub fn read_csv(bytes: &[u8], opts: &CsvOptions) -> Result<Workbook, IoError> {
 /// [`read_csv`], with the warnings an open shows: a column whose date order had to be guessed,
 /// or whose dates stayed text because it holds both orders.
 pub fn read_csv_with_report(bytes: &[u8], opts: &CsvOptions) -> Result<(Workbook, ReadReport), IoError> {
+    read_csv_with_report_region(bytes, opts, gridcraft_core::region::default_region())
+}
+
+pub fn read_csv_with_report_region(bytes: &[u8], opts: &CsvOptions, region: &'static gridcraft_core::Region) -> Result<(Workbook, ReadReport), IoError> {
     let text = decode_text(bytes);
     let quote = if opts.quote == 0 { '"' } else { opts.quote as char };
     let mut wb = Workbook::new();
     wb.date_system = opts.date_system;
+    wb.region = region;
     // A detected delimiter: a `sep=` line names it (and isn't data), else the text shows it.
     let sep = if opts.delimiter == 0 { sep_line(&text, quote) } else { None };
     let (body, delim, quote) = match sep {
@@ -341,8 +346,11 @@ pub fn read_csv_with_report(bytes: &[u8], opts: &CsvOptions) -> Result<(Workbook
             (text.as_str(), Some(delim), Some(quote))
         }
     };
+    // A comma-delimited CSV often comes from invariant/English export. Keep the old parser
+    // for those files. In Hungarian semicolon-delimited CSV, parse decimal-comma and YMD values.
+    let hu = region.tag == "hu-HU" && delim == Some(';');
     let (delim, quote) = stand_ins(body, delim, quote)?;
-    let date_columns = if opts.parse_values { infer_date_rules(&sample_records(body, delim, quote), opts.date_system) } else { vec![] };
+    let date_columns = if opts.parse_values && !hu { infer_date_rules(&sample_records(body, delim, quote), opts.date_system) } else { vec![] };
     let mut report = ReadReport::default();
     date_warnings(&date_columns, &mut report);
     let mut sheet = Sheet::new("Sheet1");
@@ -375,7 +383,8 @@ pub fn read_csv_with_report(bytes: &[u8], opts: &CsvOptions) -> Result<(Workbook
             used = Some((r0, c0, row, c1));
             let cell = if opts.parse_values {
                 let rule = date_columns.get(col).map_or(DateRule::NoDates, |(rule, _)| *rule);
-                let p = read_field(&f, opts.date_system, rule);
+                let p = if hu { gridcraft_core::parse::parse_hungarian_input(&f, opts.date_system) }
+                    else { read_field(&f, opts.date_system, rule) };
                 let style = match p.format {
                     Some(code) => match fmt_cache.iter().find(|(c, _)| *c == code) {
                         Some((_, id)) => *id,
@@ -505,4 +514,15 @@ fn write_delimited(
         out.insert_str(0, &line);
     }
     Ok(out.into_bytes())
+}
+
+#[cfg(test)]
+#[test]
+fn hungarian_csv_values() {
+    let opts = CsvOptions { delimiter: b';', ..Default::default() };
+    let (wb, _) = read_csv_with_report_region("Név;Összeg;Dátum\r\nÁrvíztűrő;1 234,56;2026.12.13.\r\n".as_bytes(), &opts, &gridcraft_core::region::HU_HU).unwrap();
+    let sh = wb.sheet(0).unwrap();
+    assert_eq!(sh.value(CellRef::new(1, 0)), Value::text("Árvíztűrő"));
+    assert_eq!(sh.value(CellRef::new(1, 1)), Value::Number(1234.56));
+    assert_eq!(sh.value(CellRef::new(1, 2)), gridcraft_core::parse::parse_input("2026-12-13", DateSystem::D1900).value);
 }

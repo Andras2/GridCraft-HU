@@ -690,10 +690,7 @@ fn number_combo(app: &mut SheetApp, ui: &mut Ui, st: &Style) {
         .iter()
         .map(|n| {
             let code = lang.number_format_code(n);
-            let mut preview = app.session.active().map(|d| gridcraft_engine::display::format(&sample, code, &d.wb).text).unwrap_or_default();
-            if lang == crate::i18n::Language::Hu {
-                preview = crate::formula_locale::hungarian_cell_text(&preview, &sample, code);
-            }
+            let preview = app.session.active().map(|d| gridcraft_engine::display::format(&sample, code, &d.wb).text).unwrap_or_default();
             (*n, format!("{:<12}   {preview}", lang.tr(n)))
         })
         .chain(std::iter::once(("__more", format!("{:>12}", lang.tr("More Number Formats…")))))

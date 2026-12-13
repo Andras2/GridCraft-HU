@@ -6,6 +6,11 @@
 /// Returns the Hungarian translation for `text`, or `None` so callers fall back to English.
 pub(super) fn translate(text: &str) -> Option<&'static str> {
     Some(match text {
+        "When creating new workbooks" => "Új munkafüzetek létrehozásakor",
+        "Default workbook font" => "Alapértelmezett betűtípus",
+        "Default workbook font size" => "Alapértelmezett betűméret",
+        "Changes apply to new workbooks only." => "A módosítások csak az új munkafüzetekre vonatkoznak.",
+        "Hungarian regional formats apply to new and reopened workbooks." => "A magyar területi formátumok az új és az újranyitott munkafüzetekre érvényesek.",
         " (password)" => " (jelszó)",
         " (password, unlocked)" => " (jelszó, feloldva)",
         "$ English (United States)" => "$ angol (Egyesült Államok)",
@@ -1229,7 +1234,7 @@ pub(super) fn translate(text: &str) -> Option<&'static str> {
         "Two-sided: long edge" => "Kétoldalas: hosszú él",
         "Two-sided: short edge" => "Kétoldalas: rövid él",
         "Type" => "Típus",
-        "Type (custom format code):" => "Típus (egyéni formátumkód):",
+        "Type (custom format code):" => "Típus (egyéni XLSX-formátumkód, angol jelöléssel):",
         "Type a command, e.g. freeze, chart, bold…" => "Írjon be egy parancsot, pl. rögzítés, diagram, félkövér…",
         "Type to filter…" => "Írjon a szűréshez…",
         "Undefined control sequence: {name}" => "Nem definiált vezérlőszekvencia: {name}",

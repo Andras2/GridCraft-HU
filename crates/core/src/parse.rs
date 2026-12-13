@@ -39,6 +39,120 @@ pub fn parse_input(s: &str, sys: DateSystem) -> Parsed {
     Parsed { value: Value::text(s), format: None }
 }
 
+/// Convert a Hungarian scalar entry to the engine's invariant input spelling. `None`
+/// means this is not a recognized localized scalar; it may be a formula or plain text.
+/// Grouping spaces are accepted only in correctly sized groups; they are not stripped from text.
+pub fn canonical_hungarian_scalar(s: &str, sys: DateSystem) -> Option<String> {
+    let t = s.trim();
+    if t.starts_with(['\'', '=']) || t.is_empty() {
+        return None;
+    }
+    if t.eq_ignore_ascii_case("IGAZ") { return Some("TRUE".into()); }
+    if t.eq_ignore_ascii_case("HAMIS") { return Some("FALSE".into()); }
+    for (name, error) in [("#NULLA!", CellError::Null), ("#ZÉRÓOSZTÓ!", CellError::Div0), ("#ÉRTÉK!", CellError::Value),
+        ("#HIV!", CellError::Ref), ("#NÉV?", CellError::Name), ("#SZÁM!", CellError::Num), ("#HIÁNYZIK", CellError::NA)] {
+        if t.to_lowercase() == name.to_lowercase() { return Some(error.as_str().into()); }
+    }
+    if let Some(date) = hungarian_date(t, sys) { return Some(date); }
+    let (body, ft) = if let Some(a) = t.strip_suffix("Ft").or_else(|| t.strip_suffix("ft")).or_else(|| t.strip_suffix("FT")) {
+        (a.trim_end(), true)
+    } else { (t, false) };
+    let (body, percent) = if let Some(a) = body.strip_suffix('%') { (a.trim_end(), true) } else { (body, false) };
+    if ft && percent { return None; }
+    let (sign, body) = if let Some(a) = body.strip_prefix('-') { ("-", a.trim_start()) }
+        else if let Some(a) = body.strip_prefix('+') { ("+", a.trim_start()) } else { ("", body) };
+    let (mantissa, exponent) = match body.find(['e', 'E']) {
+        Some(i) => (body.get(..i)?, body.get(i..)?), None => (body, ""),
+    };
+    // A decimal dot is also accepted for convenient entry of invariant numeric text. Do not
+    // interpret dots as thousands separators in this locale.
+    let (integer, fraction) = if let Some((a,b)) = mantissa.split_once(',') { (a, Some(b)) }
+        else if let Some((a,b)) = mantissa.split_once('.') { (a, Some(b)) } else { (mantissa, None) };
+    let digits = |x: &str| !x.is_empty() && x.bytes().all(|c| c.is_ascii_digit());
+    if fraction.is_some_and(|f| !digits(f)) { return None; }
+    let groups: Vec<&str> = integer.split(|c| crate::region::HU_HU.is_group(c)).collect();
+    let grouped = groups.len() > 1;
+    if grouped {
+        if !groups.first().is_some_and(|g| digits(g) && g.len() <= 3) || groups.iter().skip(1).any(|g| !digits(g) || g.len() != 3) { return None; }
+    } else if !digits(integer) && !(integer.is_empty() && fraction.is_some()) { return None; }
+    let mut out = format!("{sign}{}", if integer.is_empty() { "0".into() } else { groups.join(",") });
+    if let Some(f) = fraction { out.push('.'); out.push_str(f); }
+    out.push_str(exponent);
+    if percent { out.push('%'); }
+    // Reuse the invariant numeric parser, including finite/exponent checks.
+    parse_plain(&out)?;
+    if ft { out.push_str(" Ft"); }
+    Some(out)
+}
+
+/// The full Hungarian year-first date, optionally followed by a clock time. Recognizes both
+/// numeric months and Hungarian month names. Validates the day before conversion.
+fn hungarian_date(t: &str, sys: DateSystem) -> Option<String> {
+    let mut date = t;
+    let mut clock = None;
+    if let Some((a, b)) = t.rsplit_once(' ').filter(|(_, b)| b.contains(':')) {
+        let (tf, _, _) = parse_time(b)?;
+        if tf >= 1.0 { return None; }
+        clock = Some(b);
+        date = a.trim_end();
+    }
+    let date = date.trim().trim_end_matches('.');
+    let mut parts = date.split('.').map(str::trim);
+    let first = parts.next()?;
+    if first.len() != 4 || !first.bytes().all(|b| b.is_ascii_digit()) { return None; }
+    let year: i64 = first.parse().ok()?;
+    let (month, day) = match (parts.next(), parts.next(), parts.next()) {
+        (Some(m), Some(d), None) => (m.parse::<i64>().ok().or_else(|| crate::region::HU_HU.month_from_name(m).map(i64::from))?, d.parse::<i64>().ok()?),
+        (Some(rest), None, None) => {
+            let mut words = rest.split_whitespace();
+            let month = crate::region::HU_HU.month_from_name(words.next()?)? as i64;
+            let day = words.next()?.parse::<i64>().ok()?;
+            if words.next().is_some() { return None; }
+            (month, day)
+        }
+        _ => return None,
+    };
+    if !(1900..=9999).contains(&year) { return None; }
+    valid_ymd(sys, year, month, day)?;
+    let mut iso = format!("{year:04}-{month:02}-{day:02}");
+    if let Some(clock) = clock { iso.push(' '); iso.push_str(clock); }
+    Some(iso)
+}
+
+/// Parse invariant cell input in a Hungarian workbook. A canonical Ft suffix is deliberately
+/// distinct from `$`, and does not change the currency of an existing explicitly formatted cell.
+pub fn parse_canonical_hungarian(s: &str, sys: DateSystem) -> Parsed {
+    if let Some(body) = s.trim().strip_suffix(" Ft")
+        && let Some((n, _)) = parse_plain(body)
+        && !body.contains(['%', '$'])
+    {
+        let r = &crate::region::HU_HU;
+        return Parsed { value: Value::number(n), format: Some(if body.contains('.') { r.currency_format } else { r.currency_format_int }) };
+    }
+    let mut p = parse_input(s, sys);
+    let r = &crate::region::HU_HU;
+    p.format = match p.format {
+        Some("yyyy-mm-dd" | "m/d/yyyy") => Some(r.short_date),
+        Some("m/d/yyyy h:mm") => Some(r.datetime),
+        Some("h:mm") => Some(r.short_time),
+        Some("h:mm:ss") => Some(r.long_time),
+        other => other,
+    };
+    p
+}
+
+/// Import localized values without interpreting ordinary text as a formula. Unrecognized text
+/// containing comma/space grouping is kept as text instead of being guessed as an en-US number.
+pub fn parse_hungarian_input(s: &str, sys: DateSystem) -> Parsed {
+    if let Some(canonical) = canonical_hungarian_scalar(s, sys) {
+        return parse_canonical_hungarian(&canonical, sys);
+    }
+    if s.contains(',') && !s.starts_with('\'') {
+        return Parsed { value: Value::text(s), format: None };
+    }
+    parse_canonical_hungarian(s, sys)
+}
+
 /// Numeric text as arithmetic coerces it ("1,000", "50%", "$3", "1/2/2020", "10:00").
 pub fn parse_number_text(s: &str) -> Option<f64> {
     parse_number_text_in(s, DateSystem::D1900)
@@ -403,6 +517,22 @@ fn parse_datetime(t: &str, sys: DateSystem) -> Option<(f64, Option<&'static str>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hungarian_regional_input() {
+        let p = |s| parse_hungarian_input(s, DateSystem::D1900);
+        assert_eq!(p("1 234,56").value, Value::Number(1234.56));
+        assert_eq!(p("1\u{a0}234,56 Ft").value, Value::Number(1234.56));
+        assert_eq!(p("1\u{202f}234 Ft").format, Some(crate::region::HU_HU.currency_format_int));
+        assert_eq!(p("12,5%").value, Value::Number(0.125));
+        assert_eq!(p("IGAZ").value, Value::Bool(true));
+        assert_eq!(p("2026.12.13.").value, parse_input("2026-12-13", DateSystem::D1900).value);
+        assert_eq!(p("2026. december 13.").format, Some("yyyy.mm.dd."));
+        assert_eq!(p("2026.12.13. 13:30").value, parse_input("2026-12-13 13:30", DateSystem::D1900).value);
+        assert_eq!(p("12 34,56").value, Value::text("12 34,56"));
+        assert_eq!(p("'1 234,56").value, Value::text("1 234,56"));
+        assert_eq!(p("Árvíztűrő tükörfúrógép").value, Value::text("Árvíztűrő tükörfúrógép"));
+    }
 
     fn p(s: &str) -> Parsed {
         parse_input(s, DateSystem::D1900)

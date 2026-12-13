@@ -382,6 +382,22 @@ mod lifecycle_tests {
         assert_eq!(app.session.active().unwrap().wb.sheets[0].name, "Sheet1");
     }
 
+    #[test]
+    fn hungarian_new_workbook_font_preference() {
+        let mut app = SheetApp::new(Session::new(), Services::default());
+        app.ui.language = i18n::Language::Hu;
+        app.session.prefs.default_font = "Times New Roman".into();
+        app.session.prefs.default_font_size = 12.0;
+        app.run("file.new", json!({})).unwrap();
+        let doc = app.session.active().unwrap();
+        let normal = doc.wb.styles.get(gridcraft_engine::model::StyleId::DEFAULT);
+        assert_eq!(normal.font.name, "Times New Roman");
+        assert_eq!(normal.font.size, 12.0);
+        assert!(!normal.font.minor);
+        assert_eq!(doc.wb.region.tag, "hu-HU");
+        assert_eq!(doc.wb.sheets[0].print.paper, "A4");
+    }
+
     /// One headless pass; a test has no renderer for the texture atlas delta (0.37 panics when it
     /// is dropped unapplied).
     fn ui_pass(ctx: &egui::Context, raw: egui::RawInput, f: impl FnMut(&mut egui::Ui)) -> egui::FullOutput {

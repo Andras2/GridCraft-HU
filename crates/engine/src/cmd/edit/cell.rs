@@ -29,7 +29,9 @@ pub(crate) fn input_to_cell(input: &str, sheet: usize, at: CellRef, wb: &mut gri
     if fmt_is_text {
         return Ok(Some(Cell { value: gridcraft_core::cap_value(Value::text(input)), formula: None, style, py: None }));
     }
-    let is_formula = is_formula_input(input);
+    let hu = wb.region.tag == "hu-HU";
+    let is_formula = is_formula_input(input)
+        && !(hu && input.ends_with(" Ft") && matches!(gridcraft_core::parse::parse_canonical_hungarian(input, wb.date_system).value, Value::Number(_)));
     if is_formula && gridcraft_model::python::is_py_formula(input) {
         return Err(EngineError::Other(PY_FORMULA.into()));
     }
@@ -56,11 +58,11 @@ pub(crate) fn input_to_cell(input: &str, sheet: usize, at: CellRef, wb: &mut gri
                 || f.starts_with("EOMONTH(")
                 || f.starts_with("WORKDAY(")
             {
-                Some("m/d/yyyy")
+                Some(if hu { wb.region.short_date } else { "m/d/yyyy" })
             } else if f.starts_with("NOW(") {
-                Some("m/d/yyyy h:mm")
+                Some(if hu { wb.region.datetime } else { "m/d/yyyy h:mm" })
             } else if f.starts_with("TIME(") {
-                Some("h:mm AM/PM")
+                Some(if hu { wb.region.short_time } else { "h:mm AM/PM" })
             } else {
                 None
             };
@@ -70,7 +72,8 @@ pub(crate) fn input_to_cell(input: &str, sheet: usize, at: CellRef, wb: &mut gri
         }
         return Ok(Some(cell));
     }
-    let mut parsed = gridcraft_core::parse::parse_input(input, wb.date_system);
+    let mut parsed = if hu { gridcraft_core::parse::parse_canonical_hungarian(input, wb.date_system) }
+        else { gridcraft_core::parse::parse_input(input, wb.date_system) };
     // Excel cuts typed text to 32,767 characters (after any leading apostrophe is dropped).
     parsed.value = gridcraft_core::cap_value(parsed.value);
     // Like Excel's automatic percent entry: a bare number of 1 or more typed into a cell already

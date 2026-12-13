@@ -627,9 +627,35 @@ static ZH_TW: Region = Region {
     currency_format_int: "\"NT$\"#,##0",
 };
 
-static ALL: [&Region; 20] = [
+/// Hungarian conventions; format codes remain invariant XLSX syntax.
+pub static HU_HU: Region = Region {
+    tag: "hu-HU", name: "Magyar (Magyarország)", lcid: 0x040E,
+    decimal: ',', group: ' ', grouping: Grouping::Thousands,
+    date_order: DateOrder::Ymd, date_sep: '.', time_sep: ':',
+    short_date: "yyyy.mm.dd.", long_date: "yyyy. mmmm d., dddd",
+    short_time: "hh:mm", long_time: "hh:mm:ss", datetime: "yyyy.mm.dd. hh:mm",
+    months: ["január", "február", "március", "április", "május", "június", "július", "augusztus", "szeptember", "október", "november", "december"],
+    months_abbr: ["jan.", "febr.", "márc.", "ápr.", "máj.", "jún.", "júl.", "aug.", "szept.", "okt.", "nov.", "dec."],
+    months_genitive: None,
+    weekdays: ["vasárnap", "hétfő", "kedd", "szerda", "csütörtök", "péntek", "szombat"],
+    weekdays_abbr: ["V", "H", "K", "Sze", "Cs", "P", "Szo"],
+    am_pm: ["de.", "du."], currency: "Ft",
+    currency_format: "#,##0.00 \"Ft\"", currency_format_int: "#,##0 \"Ft\"",
+};
+
+/// Hungarian names of the legacy worksheet error values. Unknown/new errors keep their
+/// canonical names until their exact Excel translation has been verified.
+pub fn hungarian_error(error: crate::CellError) -> &'static str {
+    use crate::CellError::*;
+    match error {
+        Null => "#NULLA!", Div0 => "#ZÉRÓOSZTÓ!", Value => "#ÉRTÉK!", Ref => "#HIV!",
+        Name => "#NÉV?", Num => "#SZÁM!", NA => "#HIÁNYZIK", other => other.as_str(),
+    }
+}
+
+static ALL: [&Region; 21] = [
     &EN_US, &EN_GB, &EN_IN, &EN_CH, &ES_ES, &DE_DE, &DE_CH, &FR_FR, &FR_CH, &IT_IT, &IT_CH, &NL_NL, &PT_BR, &PT_PT, &RU_RU, &CS_CZ, &JA_JP, &KO_KR,
-    &ZH_CN, &ZH_TW,
+    &ZH_CN, &ZH_TW, &HU_HU,
 ];
 
 /// Every region, English (United States) first.
@@ -710,6 +736,7 @@ pub fn lookup(tag: &str) -> &'static Region {
         "nl" => "nl-NL",
         "ru" => "ru-RU",
         "cs" => "cs-CZ",
+        "hu" => "hu-HU",
         "ja" => "ja-JP",
         "ko" => "ko-KR",
         _ => "en-US",

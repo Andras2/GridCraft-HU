@@ -5,7 +5,7 @@ use std::sync::Mutex;
 
 use gridcraft_core::{CellRef, RangeRef, Value};
 use gridcraft_model::{Sheet, Workbook};
-use gridcraft_numfmt::{Formatted, NumberFormat, format_value, format_value_full};
+use gridcraft_numfmt::{Formatted, NumberFormat, format_value_in_region};
 
 /// Parsed number formats are cached by code.
 pub(crate) fn parsed(code: &str) -> NumberFormat {
@@ -40,7 +40,7 @@ pub fn number_format(code: &str) -> NumberFormat {
 
 /// Formats a value with a format code.
 pub fn format(v: &Value, code: &str, wb: &Workbook) -> Formatted {
-    format_value(v, &parsed(code), wb.date_system)
+    format_value_in_region(v, &parsed(code), wb.date_system, wb.region, false)
 }
 
 /// Whether typing `t` back into a General cell would not give the text `t` again (it would parse
@@ -77,16 +77,28 @@ pub fn edit_text(wb: &Workbook, sheet: &Sheet, c: CellRef) -> String {
     if let Value::Text(t) = &cell.value
         && cell.formula.is_none()
         && wb.styles.get(cell.style).num_fmt.as_str() != "@"
-        && text_needs_quote_prefix(t, wb.date_system)
+        && (text_needs_quote_prefix(t, wb.date_system) || (wb.region.tag == "hu-HU"
+            && gridcraft_core::parse::canonical_hungarian_scalar(t, wb.date_system).is_some()))
     {
         return format!("'{raw}");
     }
-    let Value::Number(n) = &cell.value else { return raw };
-    let code = wb.styles.get(cell.style).num_fmt.as_str();
-    if cell.formula.is_some() || !parsed(code).is_date() {
+    let Value::Number(n) = &cell.value else {
+        if wb.region.tag == "hu-HU" && cell.formula.is_none() {
+            if let Value::Bool(b) = &cell.value { return if *b { "IGAZ".into() } else { "HAMIS".into() }; }
+            if let Value::Error(e) = &cell.value { return gridcraft_core::region::hungarian_error(*e).into(); }
+        }
         return raw;
+    };
+    let code = wb.styles.get(cell.style).num_fmt.as_str();
+    if cell.formula.is_some() { return raw; }
+    if !parsed(code).is_date() {
+        return if wb.region.tag == "hu-HU" { raw.replace('.', ",") } else { raw };
     }
-    let reads_back = |s: &str| matches!(gridcraft_core::parse::parse_input(s, wb.date_system).value, Value::Number(m) if (m - n).abs() < 1e-9);
+    let reads_back = |s: &str| {
+        let p = if wb.region.tag == "hu-HU" { gridcraft_core::parse::parse_hungarian_input(s, wb.date_system) }
+            else { gridcraft_core::parse::parse_input(s, wb.date_system) };
+        matches!(p.value, Value::Number(m) if (m - n).abs() < 1e-9)
+    };
     let shown = format(&cell.value, code, wb).text;
     if reads_back(&shown) {
         return shown;
@@ -142,7 +154,7 @@ pub fn cell_text(wb: &Workbook, sheet: &Sheet, c: CellRef) -> String {
 /// A cell's value with its number format applied, independent of column width: no `#####`
 /// and no General narrowing (Save As CSV/Text writes this). Formulas give their result. A number
 /// shown as General (also through a coloured or sectioned General, or a Text format) is written
-/// as [`format_value_full`] writes it, never with an exponent: `&`'s 15 significant digits below
+/// as [`gridcraft_numfmt::format_value_full`] writes it, never with an exponent: `&`'s 15 significant digits below
 /// 1E+15 (`124412140710`, not `1.24412E+11`), the shortest round-trip digits from 1E+15 (every
 /// integer below 1e16 exactly). Excel writes the cell display.
 pub fn value_text(wb: &Workbook, sheet: &Sheet, c: CellRef) -> String {
@@ -153,7 +165,7 @@ pub fn value_text(wb: &Workbook, sheet: &Sheet, c: CellRef) -> String {
 /// through the cell's number format.
 pub(crate) fn value_text_of(wb: &Workbook, sheet: &Sheet, c: CellRef, v: &Value) -> String {
     let style = wb.styles.get(sheet.style_id(c));
-    with_fill_space(format_value_full(v, &parsed(style.num_fmt.as_str()), wb.date_system))
+    with_fill_space(format_value_in_region(v, &parsed(style.num_fmt.as_str()), wb.date_system, wb.region, true))
 }
 
 /// A cell's value through its number format, General at the 11-character cell width.

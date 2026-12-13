@@ -61,6 +61,10 @@ impl SheetApp {
         let zoom_from = matches!(id, "view.zoom" | "view.zoom100" | "view.zoomToSelection").then(|| crate::grid::Trace::key(self));
         let mut params = params;
         if self.ui.language == i18n::Language::Hu {
+            if id == "file.open" && params.get("region").is_none() {
+                if !params.is_object() { params = json!({}); }
+                params["region"] = json!("hu-HU");
+            }
             if id == "file.new" && params.get("sample").is_none_or(Json::is_null) && params.get("language").is_none() {
                 if !params.is_object() { params = json!({}); }
                 params["language"] = json!("hu");

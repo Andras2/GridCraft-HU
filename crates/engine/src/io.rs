@@ -78,8 +78,12 @@ pub fn open_bytes_with_password(name: &str, bytes: &[u8], password: Option<&str>
 /// the text it holds, with no number, date or boolean conversion (identifiers such as GTINs, SKUs
 /// and ZIP codes survive). It does not apply to other formats.
 pub fn open_bytes_with(name: &str, bytes: &[u8], password: Option<&str>, csv_as_text: bool) -> Result<(Workbook, Vec<String>)> {
+    open_bytes_with_region(name, bytes, password, csv_as_text, gridcraft_core::region::default_region())
+}
+
+pub fn open_bytes_with_region(name: &str, bytes: &[u8], password: Option<&str>, csv_as_text: bool, region: &'static gridcraft_core::Region) -> Result<(Workbook, Vec<String>)> {
     if gridcraft_xlsx::sniff(bytes) != gridcraft_xlsx::Format::Encrypted {
-        let (mut wb, warnings) = open_plain(name, bytes, csv_as_text)?;
+        let (mut wb, warnings) = open_plain(name, bytes, csv_as_text, region)?;
         fit_imported_rows(&mut wb);
         return Ok((wb, warnings));
     }
@@ -93,7 +97,7 @@ pub fn open_bytes_with(name: &str, bytes: &[u8], password: Option<&str>, csv_as_
     if gridcraft_xlsx::sniff(&plain) == gridcraft_xlsx::Format::Encrypted {
         return Err(EngineError::Other(format!("We can't open '{name}': the encrypted file is damaged (it holds another encrypted file).")));
     }
-    let (mut wb, mut warnings) = open_plain(name, &plain, csv_as_text)?;
+    let (mut wb, mut warnings) = open_plain(name, &plain, csv_as_text, region)?;
     fit_imported_rows(&mut wb);
     warnings.insert(0, DECRYPTED_NOTICE.into());
     Ok((wb, warnings))
@@ -142,8 +146,9 @@ fn decrypt_message(name: &str, e: gridcraft_xlsx::DecryptError) -> String {
 /// Parses bytes that aren't encrypted, then takes the workbook's macros, and the button actions
 /// xlsx has no place for, out of their hidden names, and adopts the Python cells they hold (see
 /// [`adopt_python`]) within the limits of [`enforce_python_limits`].
-fn open_plain(name: &str, bytes: &[u8], csv_as_text: bool) -> Result<(Workbook, Vec<String>)> {
-    let (mut wb, mut warnings) = read_plain(name, bytes, csv_as_text)?;
+fn open_plain(name: &str, bytes: &[u8], csv_as_text: bool, region: &'static gridcraft_core::Region) -> Result<(Workbook, Vec<String>)> {
+    let (mut wb, mut warnings) = read_plain(name, bytes, csv_as_text, region)?;
+    wb.region = region;
     warnings.extend(crate::macros::load(&mut wb));
     crate::cmd::controls::load_action_names(&mut wb);
     warnings.extend(adopt_python(&mut wb));
@@ -311,7 +316,7 @@ fn drop_damaged_values(wb: &mut Workbook) -> Vec<String> {
 }
 
 /// Parses bytes that aren't encrypted, as they are.
-fn read_plain(name: &str, bytes: &[u8], csv_as_text: bool) -> Result<(Workbook, Vec<String>)> {
+fn read_plain(name: &str, bytes: &[u8], csv_as_text: bool, region: &'static gridcraft_core::Region) -> Result<(Workbook, Vec<String>)> {
     let kind = FileKind::from_path(name);
     let sniffed = gridcraft_xlsx::sniff(bytes);
     if sniffed == gridcraft_xlsx::Format::Xls {
@@ -384,7 +389,7 @@ fn read_plain(name: &str, bytes: &[u8], csv_as_text: bool) -> Result<(Workbook, 
         }
         Some(FileKind::Tsv) => {
             let opts = gridcraft_xlsx::CsvOptions { delimiter: b'\t', parse_values: !csv_as_text, ..Default::default() };
-            let (mut wb, report) = gridcraft_xlsx::read_csv_with_report(bytes, &opts).map_err(|e| EngineError::Other(e.to_string()))?;
+            let (mut wb, report) = gridcraft_xlsx::read_csv_with_report_region(bytes, &opts, region).map_err(|e| EngineError::Other(e.to_string()))?;
             // Tab is what makes it a .tsv/.txt; saved as .csv it gets the CSV default.
             wb.csv_delimiter = None;
             rename_first_sheet(&mut wb, name);
@@ -392,7 +397,7 @@ fn read_plain(name: &str, bytes: &[u8], csv_as_text: bool) -> Result<(Workbook, 
         }
         _ => {
             let opts = gridcraft_xlsx::CsvOptions { delimiter: 0, parse_values: !csv_as_text, ..Default::default() };
-            let (mut wb, report) = gridcraft_xlsx::read_csv_with_report(bytes, &opts).map_err(|e| EngineError::Other(e.to_string()))?;
+            let (mut wb, report) = gridcraft_xlsx::read_csv_with_report_region(bytes, &opts, region).map_err(|e| EngineError::Other(e.to_string()))?;
             if let Some(sh) = wb.sheet_mut(0)
                 && report.fields > sh.used_range().map_or(1, |range| range.end.col + 1)
             {
@@ -591,7 +596,17 @@ pub fn save_bytes_as(wb: &Workbook, path: &str, kind: FileKind) -> Result<Vec<u8
             Err(EngineError::Other("SYLK (.slk) is supported for import only. Save as .xlsx or another supported export format.".into()))
         }
         // A workbook read from CSV keeps the separator it was read with (a `;` file stays `;`).
-        FileKind::Csv => wb.sheet(sheet).map(|sh| csv(wb, sh, Some(wb.csv_delimiter.unwrap_or(b',')))).transpose().map(Option::unwrap_or_default),
+        FileKind::Csv => wb.sheet(sheet).map(|sh| {
+            let hu = wb.region.tag == "hu-HU";
+            let delimiter = if hu { b';' } else { wb.csv_delimiter.unwrap_or(b',') };
+            let bytes = csv(wb, sh, Some(delimiter))?;
+            if hu {
+                let mut out = Vec::with_capacity(bytes.len() + 3);
+                out.extend_from_slice(&[0xEF, 0xBB, 0xBF]);
+                out.extend_from_slice(&bytes);
+                Ok(out)
+            } else { Ok(bytes) }
+        }).transpose().map(Option::unwrap_or_default),
         FileKind::Tsv => wb.sheet(sheet).map(|sh| csv(wb, sh, None)).transpose().map(Option::unwrap_or_default),
         FileKind::Json => crate::macros::json_bytes(wb),
         FileKind::Html => to_html(wb, sheet).map(String::into_bytes),
@@ -650,7 +665,7 @@ pub fn csv_values_bytes(wb: &Workbook) -> Result<Vec<u8>> {
             }
         }
         gridcraft_core::Value::Text(t) => t.to_string(),
-        v => crate::display::value_text_as(wb, &v, "General"),
+        v => gridcraft_numfmt::format_value(&v, &gridcraft_numfmt::NumberFormat::general(), wb.date_system).text,
     })
     .map_err(|e| EngineError::Other(e.to_string()))
 }
@@ -1282,4 +1297,28 @@ mod tests;
 /// when none is given (consistent field counts over its first records; comma when none fits).
 pub fn guess_separator(text: &str) -> char {
     char::from(craft_csv::sniff_delimiter(text, '"'))
+}
+
+#[cfg(test)]
+#[test]
+fn hungarian_csv_and_xlsx_roundtrip() {
+    use gridcraft_core::Value;
+    let mut session = crate::Session::new();
+    session.prefs.default_font = "Times New Roman".into();
+    session.prefs.default_font_size = 12.0;
+    session.new_workbook_in_language("hu");
+    session.execute("cell.set", serde_json::json!({"cell": "A1", "input": "1,234.56 Ft"})).unwrap();
+    session.execute("cell.set", serde_json::json!({"cell": "B1", "input": "2026-12-13"})).unwrap();
+    session.execute("cell.set", serde_json::json!({"cell": "C1", "input": "TRUE"})).unwrap();
+    let wb = &session.active().unwrap().wb;
+    let csv = save_bytes(wb, "test.csv").unwrap();
+    let text = std::str::from_utf8(&csv).unwrap();
+    assert!(text.starts_with('\u{feff}'));
+    assert!(text.contains("1 234,56 Ft;2026.12.13.;IGAZ"), "{text}");
+    let (back, _) = open_bytes_with_region("test.csv", &csv, None, false, &gridcraft_core::region::HU_HU).unwrap();
+    assert_eq!(back.sheet(0).unwrap().value(CellRef::new(0,0)), Value::Number(1234.56));
+    let bytes = save_bytes(wb, "test.xlsx").unwrap();
+    let (back, _) = open_bytes_with_region("test.xlsx", &bytes, None, false, &gridcraft_core::region::HU_HU).unwrap();
+    assert_eq!(back.sheet(0).unwrap().value(CellRef::new(0,0)), Value::Number(1234.56));
+    assert_eq!(back.styles.get(gridcraft_model::StyleId::DEFAULT).font.name, "Times New Roman");
 }

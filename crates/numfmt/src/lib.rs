@@ -295,7 +295,14 @@ impl NumberFormat {
     /// Formats a number. The flag is true when the value cannot be shown (date out of range).
     /// With `full`, General is not narrowed to the cell width but written by [`general_full`].
     fn format_number(&self, n: f64, sys: DateSystem, full: bool) -> (Formatted, bool) {
-        let general_text = |n: f64, width: usize| if full { Some(general_full(n)) } else { format_general_fit(n, width) };
+        self.format_number_in_region(n, sys, full, gridcraft_core::region::default_region())
+    }
+
+    fn format_number_in_region(&self, n: f64, sys: DateSystem, full: bool, region: &gridcraft_core::Region) -> (Formatted, bool) {
+        let general_text = |n: f64, width: usize| {
+            (if full { Some(general_full(n)) } else { format_general_fit(n, width) })
+                .map(|s| if region.tag == "hu-HU" { s.replace('.', ",") } else { s })
+        };
         let general =
             |n: f64| Formatted { text: general_text(n, GENERAL_WIDTH).unwrap_or_else(|| OVERFLOW.into()), color: None, fill: None, numeric: true };
         if self.is_general() {
@@ -314,10 +321,10 @@ impl NumberFormat {
                 if minus {
                     None
                 } else {
-                    render::render_date(sec, n.abs(), sys)
+                    render::render_date(sec, n.abs(), sys, region)
                 }
             }
-            SecKind::Number => Some(render::render_number(sec, n.abs())),
+            SecKind::Number => Some(render::render_number(sec, n.abs(), region)),
         };
         let Some(mut out) = out else {
             return (Formatted { text: OVERFLOW.into(), color: sec.color, fill: None, numeric: true }, true);
@@ -404,7 +411,7 @@ impl NumberFormat {
 
 /// Formats a cell value for display.
 pub fn format_value(v: &Value, fmt: &NumberFormat, sys: DateSystem) -> Formatted {
-    format_value_with(v, fmt, sys, false)
+    format_value_with(v, fmt, sys, false, gridcraft_core::region::default_region())
 }
 
 /// Formats a cell value as Save As CSV/Text writes it: like [`format_value`], except that a number
@@ -412,7 +419,41 @@ pub fn format_value(v: &Value, fmt: &NumberFormat, sys: DateSystem) -> Formatted
 /// narrowed to the cell width but written by `general_full`: `124412140710`, not `1.24412E+11`.
 /// Excel writes the cell display here; GridCraft keeps the digits.
 pub fn format_value_full(v: &Value, fmt: &NumberFormat, sys: DateSystem) -> Formatted {
-    format_value_with(v, fmt, sys, true)
+    format_value_with(v, fmt, sys, true, gridcraft_core::region::default_region())
+}
+
+/// Display in the selected region without rewriting the saved format or cell value.
+pub fn format_value_in_region(v: &Value, fmt: &NumberFormat, sys: DateSystem, region: &gridcraft_core::Region, full: bool) -> Formatted {
+    // The system long-date/time presets need their regional patterns, not the English pattern.
+    let region = if region.tag == "hu-HU" { region } else { gridcraft_core::region::default_region() };
+    let replacement = if region.tag == "hu-HU" {
+        match fmt.code() {
+            "m/d/yyyy" => Some(region.short_date),
+            "m/d/yyyy h:mm" => Some(region.datetime),
+            "h:mm AM/PM" => Some(region.short_time),
+            "[$-F800]dddd, mmmm dd, yyyy" => Some(region.long_date),
+            "[$-F400]h:mm:ss AM/PM" => Some(region.long_time),
+            _ => None,
+        }
+    } else { None };
+    let localized = replacement.map(NumberFormat::parse_cached);
+    let fmt = localized.as_ref().unwrap_or(fmt);
+    format_value_with(v, fmt, sys, full, region)
+}
+
+#[cfg(test)]
+#[test]
+fn hungarian_regional_number_formats() {
+    let r = &gridcraft_core::region::HU_HU;
+    let show = |n, code: &str| format_value_in_region(&Value::Number(n), &NumberFormat::parse(code), DateSystem::D1900, r, false).text;
+    assert_eq!(show(1234.56, "#,##0.00"), "1 234,56");
+    assert_eq!(show(1234.56, "#,##0.00 \"Ft\""), "1 234,56 Ft");
+    assert_eq!(show(-1234.56, "#,##0.00;[Red](#,##0.00)"), "(1 234,56)");
+    assert_eq!(show(0.125, "0.00%"), "12,50%");
+    assert_eq!(show(1.25, "0.00 \"v1.2, build\""), "1,25 v1.2, build");
+    let date = gridcraft_core::date::serial_from_ymd(DateSystem::D1900, 2026, 12, 13).unwrap();
+    assert_eq!(show(date, "m/d/yyyy"), "2026.12.13.");
+    assert_eq!(show(date, "yyyy. mmmm d., dddd"), "2026. december 13., vasárnap");
 }
 
 /// General for Save As CSV/Text: the text `&` gives (15 significant digits), but never with an
@@ -432,17 +473,17 @@ fn general_full(n: f64) -> String {
     }
 }
 
-fn format_value_with(v: &Value, fmt: &NumberFormat, sys: DateSystem, full: bool) -> Formatted {
+fn format_value_with(v: &Value, fmt: &NumberFormat, sys: DateSystem, full: bool, region: &gridcraft_core::Region) -> Formatted {
     match v {
         Value::Empty => Formatted::default(),
         Value::Number(n) if !n.is_finite() => Formatted { text: CellError::Num.as_str().into(), ..Formatted::default() },
-        Value::Number(n) => fmt.format_number(*n, sys, full).0,
+        Value::Number(n) => fmt.format_number_in_region(*n, sys, full, region).0,
         Value::Text(t) => fmt.format_text(t),
-        Value::Bool(b) => Formatted { text: if *b { "TRUE" } else { "FALSE" }.into(), ..Formatted::default() },
-        Value::Error(e) => Formatted { text: e.as_str().into(), ..Formatted::default() },
+        Value::Bool(b) => Formatted { text: if region.tag == "hu-HU" { if *b { "IGAZ" } else { "HAMIS" } } else { if *b { "TRUE" } else { "FALSE" } }.into(), ..Formatted::default() },
+        Value::Error(e) => Formatted { text: if region.tag == "hu-HU" { gridcraft_core::region::hungarian_error(*e) } else { e.as_str() }.into(), ..Formatted::default() },
         Value::Array(a) => match a.data.first() {
             Some(Value::Array(_)) | None => Formatted::default(),
-            Some(first) => format_value_with(first, fmt, sys, full),
+            Some(first) => format_value_with(first, fmt, sys, full, region),
         },
     }
 }

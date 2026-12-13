@@ -61,7 +61,8 @@ fn open(s: &mut Session, p: &Json) -> Result<Json> {
         return ok();
     };
     let encrypted = gridcraft_xlsx::sniff(&bytes) == gridcraft_xlsx::Format::Encrypted;
-    let (mut wb, warnings) = crate::io::open_bytes_with(&name, &bytes, str_param(p, "password"), bool_param(p, "csvAsText").unwrap_or(false))?;
+    let region = gridcraft_core::region::lookup(str_param(p, "region").unwrap_or("en-US"));
+    let (mut wb, warnings) = crate::io::open_bytes_with_region(&name, &bytes, str_param(p, "password"), bool_param(p, "csvAsText").unwrap_or(false), region)?;
     // A password to modify: the right one or a read-only open, or the workbook doesn't open.
     let mut read_only = false;
     if let Some(hash) = wb.write_reservation.as_ref().and_then(|r| r.password.as_ref()) {

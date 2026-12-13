@@ -387,7 +387,13 @@ fn paste_text(s: &mut Session, p: &Json, text: &str) -> Result<Json> {
         for (ri, row) in rows.iter().enumerate() {
             for (ci, v) in row.iter().enumerate() {
                 let Some(c) = at.offset(ri as i64, ci as i64) else { continue };
-                let mut cell = input_to_cell(v, sheet, c, &mut cx.wb).unwrap_or_else(|_| Some(Cell::value(Value::text(v.as_str()))));
+                let localized = cx.wb.region.tag == "hu-HU"
+                    && cx.wb.sheet(sheet).is_some_and(|sh| cx.wb.styles.get(sh.style_id(c)).num_fmt.as_str() != "@");
+                let normalized = if localized {
+                    gridcraft_core::parse::canonical_hungarian_scalar(v, cx.wb.date_system)
+                        .or_else(|| if v.contains(',') && !v.starts_with(['=', '\'']) { Some(format!("'{v}")) } else { None })
+                } else { None };
+                let mut cell = input_to_cell(normalized.as_deref().unwrap_or(v), sheet, c, &mut cx.wb).unwrap_or_else(|_| Some(Cell::value(Value::text(v.as_str()))));
                 if let Some(cl) = cell.as_mut() {
                     numeric_from_html(cl, v, html.get(ri).and_then(|r| r.get(ci)), &mut cx.wb);
                 }

@@ -375,8 +375,6 @@ fn paint_cell(q: &QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<CfLo
     let (mut text, ncolor, numeric, fill_char) = display_text(wb, sh, c, &v, st, fit_span / z.max(0.1) * z, char_w);
     if sh.show_formulas && sh.cell(c).is_some_and(|cell| cell.formula.is_some()) {
         text = crate::formula_locale::display(&text, crate::i18n::current(p.ctx()).formula_locale(), wb, si);
-    } else if crate::i18n::current(p.ctx()) == crate::i18n::Language::Hu {
-        text = crate::formula_locale::hungarian_cell_text(&text, &v, st.num_fmt.as_str());
     }
     if text.is_empty() {
         return;

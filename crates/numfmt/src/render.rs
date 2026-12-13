@@ -96,7 +96,7 @@ pub(crate) fn render_general(sec: &Section, general: &str) -> Out {
 }
 
 /// Renders a date/time. `None` when the serial is outside the supported range.
-pub(crate) fn render_date(sec: &Section, v: f64, sys: DateSystem) -> Option<Out> {
+pub(crate) fn render_date(sec: &Section, v: f64, sys: DateSystem, region: &gridcraft_core::Region) -> Option<Out> {
     if !v.is_finite() || !(0.0..max_serial(sys) as f64 + 1.0).contains(&v) {
         return None;
     }
@@ -124,7 +124,13 @@ pub(crate) fn render_date(sec: &Section, v: f64, sys: DateSystem) -> Option<Out>
     let second = (ms / 1000) % 60;
     let milli = ms % 1000;
     // No date in the section's calendar (serial 60 under `B2`): shown like an out-of-range date.
-    let date = sec.calendar.date(&dt)?;
+    let mut date = sec.calendar.date(&dt)?;
+    if sec.calendar == Calendar::Gregorian && region.tag == "hu-HU" {
+        date.month_name = region.month_name(dt.month, true);
+        date.month_short = region.months_abbr.get(dt.month.saturating_sub(1) as usize).copied().unwrap_or("");
+        date.day_name = region.weekdays.get(dt.weekday as usize).copied().unwrap_or("");
+        date.day_short = region.weekdays_abbr.get(dt.weekday as usize).copied().unwrap_or("");
+    }
     let mut out = Out::default();
     for t in &sec.toks {
         match t {
@@ -159,7 +165,7 @@ pub(crate) fn render_date(sec: &Section, v: f64, sys: DateSystem) -> Option<Out>
                     DatePart::SubSec(n) => {
                         // `.` and the first `n` (at most 3) of the three millisecond digits, then
                         // zeros for the digits beyond milliseconds.
-                        text.push('.');
+                        text.push(region.decimal);
                         for (k, div) in [100, 10, 1].into_iter().enumerate() {
                             if k < n as usize {
                                 text.push(char::from(b'0' + (milli / div % 10) as u8));
@@ -172,7 +178,7 @@ pub(crate) fn render_date(sec: &Section, v: f64, sys: DateSystem) -> Option<Out>
                     DatePart::ElapsedH(n) => push_padded(text, total_ms / 3_600_000, n),
                     DatePart::ElapsedM(n) => push_padded(text, total_ms / 60_000, n),
                     DatePart::ElapsedS(n) => push_padded(text, total_ms / 1000, n),
-                    DatePart::AmPm => text.push_str(if hour >= 12 { "PM" } else { "AM" }),
+                    DatePart::AmPm => text.push_str(region.am_pm[if hour >= 12 { 1 } else { 0 }]),
                     DatePart::AP(a, p) => text.push(if hour >= 12 { p } else { a }),
                 }
             }
@@ -460,7 +466,7 @@ pub(crate) fn shown_value(sec: &Section, v: f64) -> Option<f64> {
 }
 
 /// Renders a non-negative number through a number section.
-pub(crate) fn render_number(sec: &Section, v: f64) -> Out {
+pub(crate) fn render_number(sec: &Section, v: f64, region: &gridcraft_core::Region) -> Out {
     let mut x = scaled(sec, v.abs());
     if !x.is_finite() {
         x = f64::MAX;
@@ -528,8 +534,17 @@ pub(crate) fn render_number(sec: &Section, v: f64) -> Out {
         }
     }
     let mut out = Out::default();
+    // Only the generated numeric pieces contain separator tokens. Quoted and escaped
+    // literals (including dots, commas and currency symbols) are never rewritten.
+    let append_number = |out: &mut Out, text: &str| {
+        if region.tag == "hu-HU" {
+            out.text.extend(text.chars().map(|c| match c { '.' => region.decimal, ',' => region.group, c => c }));
+        } else {
+            out.push(text);
+        }
+    };
     for (i, t) in toks.iter().enumerate() {
-        out.push(parts.before(i));
+        append_number(&mut out, parts.before(i));
         match t {
             Tok::Lit(s) => match parts.slots.get(i).and_then(|sl| sl.lit_spaces) {
                 Some(k) => out.text.extend(std::iter::repeat_n(' ', k)),
@@ -540,7 +555,7 @@ pub(crate) fn render_number(sec: &Section, v: f64) -> Out {
             // Every other token shows its piece. `At` (`0@`) is reachable here, `Comma`, `General`
             // and `Date` are not (analysis turns commas into literals and routes sections with
             // dates or General elsewhere); none of them is ever given a piece, so they print "".
-            _ => out.push(parts.piece(i)),
+            _ => append_number(&mut out, parts.piece(i)),
         }
     }
     out.zero = zero;

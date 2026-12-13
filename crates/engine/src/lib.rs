@@ -664,14 +664,32 @@ impl Session {
         let n = (1..).find(|n| !self.docs.iter().any(|d| d.title == format!("{prefix}{n}") && d.path.is_none())).unwrap_or(1);
         let mut wb = Workbook::new();
         wb.props.author = self.prefs.user_name.clone();
+        let mut normal = gridcraft_model::Style::default();
+        let font = self.prefs.default_font.trim();
+        if !font.is_empty() && font.chars().count() <= 255 {
+            normal.font.name = font.to_owned();
+            // An explicitly chosen font is not the workbook theme's minor font. This matters
+            // when Excel reopens the file and resolves its theme.
+            if !font.eq_ignore_ascii_case(gridcraft_model::DEFAULT_FONT) {
+                normal.font.minor = false;
+            }
+        }
+        if (1.0..=409.0).contains(&self.prefs.default_font_size) {
+            normal.font.size = self.prefs.default_font_size;
+        }
+        wb.styles = gridcraft_model::StyleTable::with_default(normal);
         if language == "hu" {
+            wb.region = &gridcraft_core::region::HU_HU;
             if let Some(sheet) = wb.sheet_mut(0) {
                 sheet.name = format!("{sheet_prefix}1");
+                sheet.print.paper = "A4".into();
             }
         }
         for i in 2..=self.prefs.sheets_in_new_workbook.clamp(1, 255) {
             let name = format!("{sheet_prefix}{i}");
-            wb.sheets.push(Arc::new(gridcraft_model::Sheet::new(name)));
+            let mut sheet = gridcraft_model::Sheet::new(name);
+            if language == "hu" { sheet.print.paper = "A4".into(); }
+            wb.sheets.push(Arc::new(sheet));
         }
         self.add_document(DocState::new(wb, None, format!("{prefix}{n}"), Trust::Local))
     }
