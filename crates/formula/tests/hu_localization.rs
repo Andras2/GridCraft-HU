@@ -41,3 +41,27 @@ fn hungarian_modern_aliases() {
         assert_eq!(hu.canonical_name(local), canonical);
     }
 }
+
+#[test]
+fn hungarian_audited_aliases() {
+    let hu = FormulaLocale::Hu;
+    for (canonical, local) in [
+        ("CHOOSECOLS", "OSZLOPVÁLASZTÁS"),
+        ("FINDB", "SZÖVEG.TALÁL2"),
+        ("LEFTB", "BAL2"),
+        ("LENB", "HOSSZ2"),
+        ("MIDB", "KÖZÉP2"),
+        ("RANDARRAY", "VÉLETLENTÖMB"),
+        ("REPLACEB", "CSERE2"),
+        ("RIGHTB", "JOBB2"),
+        ("SEARCHB", "SZÖVEG.KERES2"),
+    ] {
+        assert_eq!(hu.function_name(canonical), local);
+        assert_eq!(hu.canonical_name(local), canonical);
+        let expected = parse(&format!("{canonical}(A1:A3)")).unwrap();
+        let actual = parse_input(&format!("{local}(A1:A3)"), hu, |_| false).unwrap();
+        assert_eq!(actual, expected, "{local}");
+        let displayed = print_input(&actual, hu, |_| false).unwrap();
+        assert_eq!(parse_input(&displayed, hu, |_| false).unwrap(), expected);
+    }
+}

@@ -477,6 +477,18 @@ mod tests {
     }
 
     #[test]
+    fn hungarian_audited_solver_labels() {
+        let hu = Language::Hu;
+        let template = "The model was saved to {range}.";
+        assert_eq!(hu.tr("Solver"), "Megoldáskereső");
+        assert_eq!(hu.tr("Enter"), "Bevitel");
+        assert_eq!(hu.tr("Web"), "Webes függvények");
+        assert_eq!(hu.tr("The model was loaded."), "A modell betöltése sikerült.");
+        assert_eq!(hu.tr_fill(template, &[("range", "A1:B5")]), "A modell mentési helye: A1:B5.");
+        assert_eq!(Language::En.tr_fill(template, &[("range", "A1:B5")]), "The model was saved to A1:B5.");
+    }
+
+    #[test]
     fn hungarian_format_presets_and_save_question() {
         use gridcraft_engine::core::{DateSystem, Value};
         use gridcraft_engine::numfmt::{format_value, NumberFormat};

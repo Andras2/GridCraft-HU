@@ -430,7 +430,7 @@ fn at_home(app: &mut SheetApp, d: &mut Dialog) -> bool {
 fn save_solver_model(app: &mut SheetApp, d: &mut Dialog, range: &str, overwrite: bool) {
     d.values.remove("askModelOverwrite");
     let note = match app.run("data.solverSaveModel", json!({"to": range.trim(), "model": build_params(d), "overwrite": overwrite})) {
-        Ok(r) => format!("The model was saved to {}.", r.get("range").and_then(Json::as_str).unwrap_or("")),
+        Ok(r) => app.ui.language.tr_fill("The model was saved to {range}.", &[("range", r.get("range").and_then(Json::as_str).unwrap_or(""))]),
         Err(e) if !overwrite && e.contains(gridcraft_engine::cmd::analysis::OVERWRITE_ERROR) => {
             d.values.insert("askModelOverwrite".into(), json!(range.trim()));
             crate::clean_error(&e)
@@ -613,7 +613,7 @@ pub(super) fn solver(app: &mut SheetApp, ui: &mut egui::Ui, d: &mut Dialog, conf
                                 d.values.insert(k.clone(), if k == "value" { json!(x.to_string()) } else { x.clone() });
                             }
                         }
-                        d.values.insert("modelNote".into(), json!("The model was loaded."));
+                        d.values.insert("modelNote".into(), json!(app.ui.language.tr("The model was loaded.")));
                     }
                     Err(e) => {
                         d.values.insert("modelNote".into(), json!(crate::clean_error(&e)));
