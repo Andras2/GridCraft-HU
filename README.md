@@ -2,7 +2,7 @@
 
 ## 🇭🇺 A magyar nyelvű kiadásról
 
-Ez a tároló az eredeti GridCraft alkalmazás nem hivatalos, független magyar nyelvű kiadását tartalmazza Windows és Linux rendszerekre.
+Ez a tároló az eredeti GridCraft alkalmazáshoz egy nem hivatalos, független magyar nyelvű kiadását tartalmaz Windows és Linux rendszerekre.
 
 A magyarosítás egy egyszeri, önálló projekt keretében készült, hogy az alkalmazás a magyar nyelvű felhasználók számára is könnyebben és kényelmesebben használható legyen.
 
